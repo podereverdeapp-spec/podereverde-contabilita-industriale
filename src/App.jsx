@@ -150,6 +150,7 @@ import ColtRegistroLavori from "./ColtRegistroLavori";
 import Ricerca from "./Ricerca";
 import RegistroComunicazioni from "./RegistroComunicazioni";
 import Posta, { contaPostaDaAprire } from "./Posta"; // versione 364
+import Home from "./Home"; // versione 412
 import CompletaAnagraficheAruba from "./CompletaAnagraficheAruba";
 import Parametri from "./Parametri";
 import Glossario from "./Glossario";
@@ -468,6 +469,9 @@ function cartellaDiPagina(pageId) {
   return null;
 }
 
+// Versione 412: voce «Home» in cima al menu, per tutti quelli che entrano nel programma
+const VOCE_HOME = { tipo: "voce", id: "home", label: "Home", icon: "🏠" };
+
 // Avviso numerico rosso accanto alle voci del menu (es. capi usciti da fatturare)
 function Avviso({ n }) {
   if (!n) return null;
@@ -513,11 +517,13 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   const [gestoreConti, setGestoreConti] = useState(false);
   useEffect(() => { supabase.rpc("ci_puo_gestire_conti").then(g => setGestoreConti(g.data === true)); }, []);
   const togliVoce = (m, id) => m.map(x => x.contenuto ? { ...x, contenuto: togliVoce(x.contenuto, id) } : x).filter(x => x.id !== id);
-  const menuVisibile = gestoreConti ? filtraMenu(MENU, accesso) : togliVoce(filtraMenu(MENU, accesso), "rapporti-soci");
+  // versione 412: «Home» in cima al menu per tutti (decisioni del Dott. Bizzarri del 01/12/2026 ore 13:41 e 13:50); il programma si apre come prima
+  const menuDelleParti = gestoreConti ? filtraMenu(MENU, accesso) : togliVoce(filtraMenu(MENU, accesso), "rapporti-soci");
+  const menuVisibile = [VOCE_HOME, ...menuDelleParti];
   const pagineVisibili = pagineDelMenu(menuVisibile);
   const pagineDelProgramma = pagineDelMenu(MENU);
   const puo = (id) => pagineVisibili.has(id) || (!pagineDelProgramma.has(id) && (accesso.admin || accesso.tutto));
-  const primaPagina = [...pagineVisibili][0] || null;
+  const primaPagina = [...pagineDelMenu(menuDelleParti)][0] || null; // versione 412: la Home non è la prima pagina
   const [tab, setTab] = useState(() => (pagineVisibili.has("dashboard") ? "dashboard" : primaPagina));
   const completo = accesso.admin || accesso.tutto;
   // Versione 337: richieste di accesso da decidere (solo per chi gestisce gli accessi)
@@ -555,7 +561,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // Versione 236: avviso «occorre ricalcolare i costi» quando dopo l'ultimo calcolo salvato sono
   // cambiati dati che entrano nei costi (fatture, costi diretti, cespiti, animali…)
   const [avvisoCalcoli, setAvvisoCalcoli] = useState(null);
-  useEffect(() => { statoCalcoli().then(st => setAvvisoCalcoli(testoAvvisoCalcoli(st))).catch(() => setAvvisoCalcoli(null)); }, [tab]);
+  const [statoDeiCalcoli, setStatoDeiCalcoli] = useState(null); // versione 412: gli anni da ricalcolare, per la Home
+  useEffect(() => { statoCalcoli().then(st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); }).catch(() => { setStatoDeiCalcoli(null); setAvvisoCalcoli(null); }); }, [tab]);
   // Versione 320: alimenti acquistati senza composizione (avviso finché lo stato non è «Ricevuta»)
   const [senzaComposizione, setSenzaComposizione] = useState(0);
   useEffect(() => { contaAlimentiSenzaComposizione().then(setSenzaComposizione); }, [tab]);
@@ -635,7 +642,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 410</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 412</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -726,6 +733,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
             ⚠️ La cartella «Accessi» non funziona ancora: il database non ha la tabella degli accessi (SQL della versione 337, blocchi 1–6). Per ora il programma resta aperto a tutti i registrati, come prima.
           </div>
         )}
+        {/* versione 412: nella Home le strisce non si ripetono, gli stessi avvisi sono nel riquadro «Avvisi operativi» */}
+        {tab !== "home" && <>
         {vedeF24 && <StrisciaAvvisiF24 avvisi={avvisiF24} vaiA={vaiA} utente={utente} puoCaricare={puo("f24-arrivati")} puoConsultare={puo("consulta-f24")} />}
         {ritenuteDaVersare.length > 0 && tab !== "ritenute-acconto" && puo("ritenute-acconto") && (
           <div onClick={() => vaiA("ritenute-acconto")}
@@ -792,6 +801,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
             <span style={{ textDecoration: "underline", fontWeight: 800 }}>Vai ai controlli →</span>
           </div>
         )}
+        </>}
         {/* Versione 337: una pagina non data a questa persona non si apre */}
         {(!tab || !puo(tab)) && (
           <div style={{ maxWidth: 700, margin: "40px auto", padding: 24, background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, color: C.text }}>
@@ -800,6 +810,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
+        {tab === "home" && <Home versione="412" vaiA={vaiA} dati={{ puo, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "carica" && <CaricaFatture />}
         {tab === "passive" && <FatturePassive />}
