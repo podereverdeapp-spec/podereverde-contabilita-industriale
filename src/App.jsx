@@ -151,6 +151,7 @@ import Ricerca from "./Ricerca";
 import RegistroComunicazioni from "./RegistroComunicazioni";
 import Posta, { contaPostaDaAprire } from "./Posta"; // versione 364
 import Home from "./Home"; // versione 412
+import ArchivioDocumenti from "./ArchivioDocumenti"; // versione 413
 import CompletaAnagraficheAruba from "./CompletaAnagraficheAruba";
 import Parametri from "./Parametri";
 import Glossario from "./Glossario";
@@ -170,6 +171,10 @@ const MENU = [
   // Versione 364 (ordine del Dott. Bizzarri dell'11/11/2026 ore 13:09–13:19): la Posta della casella podereverdeapp, con il numero delle mail da aprire
   { tipo: "cartella", id: "cart-posta", label: "Posta", icon: "📬", contenuto: [
     { tipo: "voce", id: "posta", label: "Posta in arrivo e inviata", icon: "✉️" },
+  ]},
+  // Versione 413 (decisioni del Dott. Bizzarri del 01/12/2026 ore 13:39, 13:43, 14:27, 14:37, 14:48): Archivio documenti e consultazione, in grafica Secretary
+  { tipo: "cartella", id: "cart-archivio-documenti", label: "Archivio documenti e consultazione", icon: "🗄️", contenuto: [
+    { tipo: "voce", id: "archivio-documenti", label: "Archivio documenti e consultazione", icon: "🗂️" },
   ]},
   // Versione 239: Report di Analisi (cosa va, cosa non va, cause e interventi), richiesti il 09/10/2026
   { tipo: "cartella", id: "cart-report-analisi", label: "Report di Analisi", icon: "🧭", contenuto: [
@@ -642,7 +647,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 412</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 413</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -810,8 +815,9 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="412" vaiA={vaiA} dati={{ puo, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="413" vaiA={vaiA} dati={{ puo, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
+        {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
         {tab === "passive" && <FatturePassive />}
         {tab === "attive" && (

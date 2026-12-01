@@ -16,7 +16,7 @@ const FUNZIONI = [
   { chiave: "contabilita", icona: "calendario", righe: ["Gestione", "contabilità"] },
   { chiave: "aziendale", icona: "palazzo", righe: ["Gestione", "aziendale"] },
   { chiave: "accessi", icona: "scudo", righe: ["Accessi e"], piccola: "registro modifiche" },
-  { chiave: "archivio", icona: "archivio", righe: ["Archivio documenti"], piccola: "e consultazione" },
+  { chiave: "archivio", icona: "archivio", righe: ["Archivio documenti"], piccola: "e consultazione", pagina: "archivio-documenti" }, // versione 413: collegato (decisione delle 13:57)
 ];
 
 const ALTEZZA_RIGA = 50;   // riquadro degli avvisi: si vedono circa 6 righe, le altre scorrendo
@@ -58,7 +58,7 @@ export default function Home({ versione, vaiA, dati }) {
         <h2 style={{ margin: "4px 0 14px", fontSize: 26, fontWeight: 600 }}>Funzioni</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 16 }}>
           {FUNZIONI.map(p => (
-            <PulsanteSecretary key={p.chiave} icona={p.icona} righe={p.righe} piccola={p.piccola} inCostruzione
+            <PulsanteSecretary key={p.chiave} icona={p.icona} righe={p.righe} piccola={p.piccola} inCostruzione={!(p.pagina && dati.puo && dati.puo(p.pagina))} onClick={p.pagina ? () => vaiA(p.pagina) : undefined}
               rosso={p.chiave === "costi" && punti.costi} sotto={p.chiave === "costi" && punti.costi ? "Costi da aggiornare" : undefined}
               punto={(p.chiave === "costi" && punti.costi) || (p.chiave === "posta" && punti.posta) || (p.chiave === "prezzi" && punti.prezzi)} />
           ))}
