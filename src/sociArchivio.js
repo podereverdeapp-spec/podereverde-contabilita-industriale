@@ -9,7 +9,10 @@ import { md5 } from "./md5";
 import { leggiByte, scriviVerificato, esiste, browserAdatto, permesso } from "./cartellaBanche";
 
 export const ARCHIVIO_SOCI = "soci";
-export const NOME_CARTELLA = "FINANZIAMENTO SOCI_SOCIETA' AGRICOLA PODERE VERDE A R.L";
+// versione 415 (decisione del Dott. Bizzarri del 01/12/2026 ore 17:01, «a»): una sola cartella per i finanziamenti dei soci,
+// «00.ARCHIVIO DOCUMENTI AZIENDALI\01 SOCIETA'\10 FINANZIAMENTI SOCI» (prima: «00.DATI PROGRAMMA CONTABILITA' INDUSTRIALE\FINANZIAMENTO SOCI_…»).
+export const NOME_CARTELLA = "10 FINANZIAMENTI SOCI";
+export const NOME_CARTELLA_VECCHIA = "FINANZIAMENTO SOCI_SOCIETA' AGRICOLA PODERE VERDE A R.L";
 export { browserAdatto };
 
 const ESTENSIONI = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
@@ -36,7 +39,9 @@ export async function cartellaEsistente(radice, socio) {
 export function controllaCartellaSoci(h) {
   if (!h) return "Cartella non scelta.";
   if (String(h.name || "").trim().toUpperCase() !== NOME_CARTELLA.toUpperCase())
-    return `Hai scelto «${h.name}». Va scelta la cartella «${NOME_CARTELLA}», che sta in «00.DATI PROGRAMMA CONTABILITA' INDUSTRIALE»: un clic su di lei, senza entrarci, poi «Seleziona cartella».`;
+    return String(h.name || "").trim().toUpperCase() === NOME_CARTELLA_VECCHIA.toUpperCase()
+      ? `Hai scelto la cartella vecchia «${h.name}». Dalla versione 415 i documenti dei soci stanno in «${NOME_CARTELLA}», dentro «00.ARCHIVIO DOCUMENTI AZIENDALI\\01 SOCIETA'»: scegliere quella.`
+      : `Hai scelto «${h.name}». Va scelta la cartella «${NOME_CARTELLA}», che sta in «00.ARCHIVIO DOCUMENTI AZIENDALI\\01 SOCIETA'»: un clic su di lei, senza entrarci, poi «Seleziona cartella».`;
   return null;
 }
 
@@ -44,7 +49,8 @@ export function controllaCartellaSoci(h) {
 const DB = "podereverde-soci", STORE = "cartelle", CHIAVE = "FINANZIAMENTO SOCI";
 function apriDb() { return new Promise((ok, ko) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
 export async function ricordaCartellaSoci(h) { try { const db = await apriDb(); await new Promise((ok, ko) => { const t = db.transaction(STORE, "readwrite"); t.objectStore(STORE).put(h, CHIAVE); t.oncomplete = ok; t.onerror = () => ko(t.error); }); } catch { /* non indispensabile */ } }
-export async function cartellaSociRicordata() { try { const db = await apriDb(); return await new Promise((ok) => { const r = db.transaction(STORE).objectStore(STORE).get(CHIAVE); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch { return null; } }
+// versione 415: la cartella ricordata si usa solo se è «10 FINANZIAMENTI SOCI»; se il browser ricorda quella vecchia: { vecchia: nome }
+export async function cartellaSociRicordata() { try { const db = await apriDb(); const h = await new Promise((ok) => { const r = db.transaction(STORE).objectStore(STORE).get(CHIAVE); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); if (h && controllaCartellaSoci(h)) return { vecchia: h.name }; return h; } catch { return null; } }
 export async function scegliCartellaSoci() {
   if (!browserAdatto()) throw new Error("Questo browser non sa aprire le cartelle del computer: usare Chrome o Edge sul computer.");
   const h = await window.showDirectoryPicker({ mode: "readwrite" });

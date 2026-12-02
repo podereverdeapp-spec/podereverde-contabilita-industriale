@@ -123,6 +123,9 @@ export function righeAvvisi(d) {
   // 16. ovini da verificare con Sborchia (versione 323)
   if (d.verificheAnimali > 0 && puo("verifiche-ovini")) aggiungi({ chiave: "ovini", stato: "Da verificare", icona: "pecora", titolo: piu(d.verificheAnimali, "1 punto degli ovini da verificare", "N punti degli ovini da verificare"), dettaglio: "", tasto: "Ovini da verificare", pagina: "verifiche-ovini" });
 
+  // 17. bilanci della società (versione 415): termini dello statuto passati o in scadenza, documenti mancanti (righe calcolate in calcoloBilanci.js)
+  if (puo("archivio-documenti")) for (const b of d.avvisiBilanci || []) aggiungi(b);
+
   // versione 414: le righe della PEC e del malfunzionamento della posta restano sempre in cima (decisioni del 01/12 ore 14:23 e 14:30)
   return r.sort((a, b) => ((b.primo ? 1 : 0) - (a.primo ? 1 : 0)) || (PESO[a.stato] - PESO[b.stato]) || (a.ordine - b.ordine));
 }

@@ -30,13 +30,15 @@ export default function RapportiSoci({ vaiA } = {}) {
   const [tab, setTab] = useState("finanziamenti");
   const [d, setD] = useState(null);
   const [errore, setErrore] = useState("");
+  const [cartellaVecchia, setCartellaVecchia] = useState("");   // caso 13: resta nella riga della cartella finché non si sceglie quella giusta
   const [esito, setEsito] = useState("");
   const [giro, setGiro] = useState(0);
   const [radice, setRadice] = useState(null);
   const ricarica = (msg) => { if (msg) setEsito(msg); setGiro(g => g + 1); };
 
   useEffect(() => { supabase.rpc("ci_puo_gestire_conti").then(g => setGestore(g.data === true)); }, []);
-  useEffect(() => { (async () => { const h = await cartellaSociRicordata(); if (h && await permesso(h, false)) setRadice(h); })().catch(() => {}); }, []);
+  // versione 415: se il browser ricorda la cartella vecchia, non si usa e si chiede di scegliere «10 FINANZIAMENTI SOCI» (caso brutto 13 del giro)
+  useEffect(() => { (async () => { const h = await cartellaSociRicordata(); if (h?.vecchia) { setCartellaVecchia(`Questo computer ricorda la cartella vecchia «${h.vecchia}»: dalla versione 415 i documenti dei soci stanno in «${NOME_CARTELLA}» (00.ARCHIVIO DOCUMENTI AZIENDALI\\01 SOCIETA'). Premere «Scegli la cartella» e scegliere quella.`); return; } if (h && await permesso(h, false)) setRadice(h); })().catch(() => {}); }, []);
   useEffect(() => { if (!gestore) return; (async () => {
     setErrore("");
     const [fi, el, li, co, fo, cl, ar, sc] = await Promise.all([
@@ -51,7 +53,7 @@ export default function RapportiSoci({ vaiA } = {}) {
     setD({ fin: fi.data || [], soci: el.data || [], lista: li.data || {}, conti: co.data || [], fornitori: fo.data || [], clienti: cl.data || [], archivio: ar.data || [], scadenze: sc.data || [] });
   })().catch(e => setErrore("Lettura non riuscita: " + e.message)); }, [gestore, giro]);
 
-  async function scegli() { setErrore(""); try { setRadice(await scegliCartellaSoci()); } catch (e) { if (e?.name !== "AbortError") setErrore(e.message); } }
+  async function scegli() { setErrore(""); try { setRadice(await scegliCartellaSoci()); setCartellaVecchia(""); } catch (e) { if (e?.name !== "AbortError") setErrore(e.message); } }
 
   if (gestore === null) return <div>Verifica dei permessi…</div>;
   if (!gestore) return <div style={{ ...scheda, color: C.red, fontWeight: 700 }}>La cartella dei rapporti con i soci la vedono solo i gestori dei conti.</div>;
@@ -72,7 +74,8 @@ export default function RapportiSoci({ vaiA } = {}) {
       <div style={{ ...scheda, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
         <span>Cartella dei documenti nel cloud: {radice ? <b style={{ color: C.green }}>✔ {NOME_CARTELLA}</b> : <b style={{ color: C.yellow }}>non scelta su questo computer</b>}</span>
         {browserAdatto() ? <button style={btn(false)} onClick={scegli}>{radice ? "Scegli di nuovo" : "Scegli la cartella"}</button> : <span style={{ color: C.red }}>Per la cartella del cloud serve Chrome o Edge sul computer.</span>}
-        <span style={{ color: C.muted }}>Si sceglie «{NOME_CARTELLA}» dentro «00.DATI PROGRAMMA CONTABILITA' INDUSTRIALE». I documenti si aprono anche senza: il programma ne ha la copia.</span>
+        <span style={{ color: C.muted }}>Si sceglie «{NOME_CARTELLA}» dentro «00.ARCHIVIO DOCUMENTI AZIENDALI\01 SOCIETA'» (versione 415). I documenti si aprono anche senza: il programma ne ha la copia.</span>
+        {cartellaVecchia && <span role="alert" style={{ flexBasis: "100%", color: C.red, fontWeight: 600 }}>⚠️ {cartellaVecchia}</span>}
         <span style={{ flex: 1 }} />
         {vaiA && <button style={btn(true)} onClick={() => { try { sessionStorage.setItem("incassiPagamentiTab", "soci"); } catch { /* niente */ } vaiA("incassi-pagamenti"); }}>Pagamenti e versamenti dei soci →</button>}
       </div>

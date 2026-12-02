@@ -19,9 +19,10 @@ const FUNZIONI = [
   { chiave: "archivio", icona: "archivio", righe: ["Archivio documenti"], piccola: "e consultazione", pagina: "archivio-documenti" }, // versione 413: collegato (decisione delle 13:57)
 ];
 
-const ALTEZZA_RIGA = 50;   // riquadro degli avvisi: si vedono circa 6 righe, le altre scorrendo
+export const ALTEZZA_RIGA = 50;   // riquadro degli avvisi: si vedono circa 6 righe, le altre scorrendo
 
-function RigaAvviso({ a, vaiA }) {
+// versione 415: la riga si usa anche nella pagina dell'Archivio (decisione del Dott. Bizzarri del 01/12/2026 ore 15:58: «gli allert devono comparire come nella schermata home»)
+export function RigaAvviso({ a, vaiA }) {
   const grigia = !!a.grigia;
   const rossa = a.stato === "Da aggiornare";
   const coloreIcona = grigia ? S.grigio : a.stato === "Da verificare" ? S.arancio : S.rosso;
@@ -38,7 +39,7 @@ function RigaAvviso({ a, vaiA }) {
       <span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.15 }}>{a.titolo}</span>
       <span style={{ fontSize: 13.5, color: grigia ? S.grigio : "#3B4A5C", lineHeight: 1.25, padding: "3px 0" }} title={a.dettaglio || undefined}>{a.dettaglio}</span>
       {a.tasto && a.pagina
-        ? <button onClick={() => { if (a.scheda) { try { sessionStorage.setItem("posta-scheda", a.scheda); } catch { /* niente */ } } vaiA(a.pagina); }} style={{ justifySelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#fff", color: S.verde, border: `1.5px solid ${S.verde}`, borderRadius: 4, padding: "5px 12px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: S.font }}>
+        ? <button onClick={() => { if (a.scheda) { try { sessionStorage.setItem("posta-scheda", a.scheda); } catch { /* niente */ } } if (a.archivio) { try { sessionStorage.setItem("archivio-apri", a.archivio); } catch { /* niente */ } } vaiA(a.pagina); }} style={{ justifySelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#fff", color: S.verde, border: `1.5px solid ${S.verde}`, borderRadius: 4, padding: "5px 12px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: S.font }}>
             <span>{a.tasto}</span><svg width="22" height="16" viewBox="0 0 30 22" fill="none" stroke={S.verde} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11h23M18 3l8 8-8 8" /></svg>
           </button>
         : <span />}

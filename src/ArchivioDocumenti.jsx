@@ -6,7 +6,11 @@
 // Le classi 01 e 02 mostrano le sottocartelle che esistono oggi nel cloud (lette il 01/12/2026 dopo le 14:49:20):
 // Z:\SOCIETA\SOCIETA' AGRICOLA PODERE VERDE A R.L\00.ARCHIVIO DOCUMENTI AZIENDALI.
 // Stile tutto dentro questo file: non dipende dal foglio di stile della versione 412.
+// Versione 415 (Tenente, 02/12/2026): la classe 01 SOCIETA' è operativa (ArchivioSocieta.jsx; giro approvato il 01/12 alle 18:10);
+// in fondo il riquadro «Avvisi operativi» come nella Home (decisione delle 15:58), al posto delle strisce in alto (tolte in App.jsx).
 import React, { useState } from "react";
+import ArchivioSocieta from "./ArchivioSocieta";
+import { RigaAvviso, ALTEZZA_RIGA } from "./Home";
 
 const S = {
   fondo: "#E9F1F7", bordo: "#D9E3EC", testo: "#0D1F33", grigio: "#5B6B7C",
@@ -19,7 +23,7 @@ const CARTELLA_CLOUD = "Z:\\SOCIETA\\SOCIETA' AGRICOLA PODERE VERDE A R.L\\00.AR
 export const CLASSI = [
   { n: "00", nome: "DA CLASSIFICARE", cosa: "Documenti arrivati e non ancora messi nella classe giusta.", icona: "📥" },
   { n: "01", nome: "SOCIETA'", cosa: "Atto costitutivo e statuto, soci e quote, assemblee, amministratori e procure, bilanci approvati, Camera di Commercio, marchi.", icona: "🏛️",
-    sotto: ["01 ATTO COSTITUTIVO E STATUTO", "02 SOCI E QUOTE", "03 ASSEMBLEE DEI SOCI", "04 AMMINISTRATORI E PROCURE", "05 BILANCI", "06 CAMERA DI COMMERCIO E PARTITA IVA", "07 MARCHI", "08 LIBRI SOCIALI", "09 STATISTICHE E CENSIMENTI", "10 FINANZIAMENTI SOCI"] },
+    sotto: ["01 ATTO COSTITUTIVO E STATUTO", "02 SOCI E QUOTE", "03 ASSEMBLEE DEI SOCI", "04 AMMINISTRATORI E PROCURE", "05 BILANCI", "06 CAMERA DI COMMERCIO E PARTITA IVA", "07 MARCHI", "08 LIBRI SOCIALI", "09 STATISTICHE E CENSIMENTI", "10 FINANZIAMENTI SOCI", "11 PARTECIPAZIONI IN ALTRE SOCIETA'"] }, // versione 415: la 11 creata il 01/12 (decisioni 17:24 e 17:33)
   { n: "02", nome: "TERRENI E IMMOBILI", cosa: "Compravendite; affitti, disponibilità e comodati; certificati di destinazione urbanistica; mappe e particelle.", icona: "🏡",
     sotto: ["COMPRAVENDITE"] },
   { n: "03", nome: "AGEA, PAC E CONTRIBUTI", cosa: "Fascicolo aziendale, domanda unica, domande PSR, titoli PAC, comunicazioni ed esiti.", icona: "🌾" },
@@ -41,7 +45,7 @@ const PER_CAPIRE = [
     "Qui si conservano e si consultano i documenti che provano un diritto, un obbligo o un fatto di Podere Verde: atti, contratti, verbali, certificati, comunicazioni degli enti.",
     "I documenti sono divisi in 14 classi (il titolario). Si apre una classe e si vedono le sue cartelle.",
     "«Ricerca intelligente» e «Carica un documento» si costruiscono alla fine, quando tutte le classi saranno pronte.",
-    "Oggi sono pronte le classi 01 e 02; le altre sono da costruire.",
+    "La classe 01 SOCIETA' è operativa: si consultano e si aprono i documenti, chi gestisce i conti li aggiunge. La classe 02 mostra le sue cartelle; le altre sono da costruire.",
   ]},
   { id: "titolario", titolo: "Il titolario", icona: "🗂️", titolario: true },
   { id: "archivio-contabilita", titolo: "Archivio o contabilità", icona: "⚖️", testo: [
@@ -91,10 +95,15 @@ function PulsanteNormale({ icona, titolo, sotto, onClick, spento, selezionato })
 
 const griglia = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(max(200px, calc((100% - 30px) / 4)), 1fr))" /* al massimo 4 per riga, come nel disegno approvato */, gap: 10 };
 
-export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA }) {
+// versione 415: dalla Home (riga «Bilanci») si arriva con la sottocartella da aprire
+function daAprire() { try { const v = sessionStorage.getItem("archivio-apri"); sessionStorage.removeItem("archivio-apri"); return v || null; } catch { return null; } }
+
+export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore = false, puoSoci = false, avvisi = [], onCambiato }) {
   const [avviso, setAvviso] = useState("");
   const [aperto, setAperto] = useState(null);        // pannello «Per capire»
-  const [classe, setClasse] = useState(null);        // classe aperta
+  const [sottoDaAprire, setSottoDaAprire] = useState(daAprire);
+  const [classe, setClasse] = useState(() => (sottoDaAprire ? CLASSI.find(c => c.n === "01") : null)); // classe aperta
+  const [giro, setGiro] = useState(0);              // per riaprire la classe 01 su una sottocartella
   const [menuSezioni, setMenuSezioni] = useState(false);
 
   const inCostruzione = (cosa) => { setAvviso(`«${cosa}» è in costruzione: si costruisce alla fine, quando tutte le classi saranno pronte.`); };
@@ -178,7 +187,12 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA }) {
           <PulsanteNormale key={c.n} icona={c.icona} titolo={`${c.n} ${c.nome}`} sotto={ATTIVE.has(c.n) ? "Apri" : "da costruire"} spento={!ATTIVE.has(c.n)} selezionato={classe && classe.n === c.n} onClick={() => apriClasse(c)} />
         ))}
       </div>
-      {classe && (
+      {classe && classe.n === "01" && (
+        <Scheda style={{ marginTop: 10, padding: "14px 18px" }}>
+          <ArchivioSocieta key={giro} gestore={gestore} puoSoci={puoSoci} vaiA={vaiA} apriSubito={sottoDaAprire} onTorna={() => { setClasse(null); setSottoDaAprire(null); }} onCambiato={onCambiato} />
+        </Scheda>
+      )}
+      {classe && classe.n !== "01" && (
         <Scheda style={{ marginTop: 10, padding: "14px 18px" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
             <b style={{ flex: 1, fontSize: 14 }}>{classe.icona} {classe.n} {classe.nome}</b>
@@ -196,8 +210,16 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA }) {
       )}
 
       {/* Avvisi */}
-      <h3 style={{ margin: "22px 0 10px", fontSize: 15 }}>Avvisi (0)</h3>
-      <Scheda style={{ padding: "12px 16px", fontSize: 13, color: S.grigio }}>Nessun avviso.</Scheda>
+      {/* versione 415: «Avvisi operativi» come nella Home; una riga dei bilanci apre la sottocartella 05 BILANCI */}
+      <h3 style={{ margin: "22px 0 10px", fontSize: 15 }}>Avvisi operativi {avvisi.length ? `(${avvisi.length})` : ""}</h3>
+      {avvisi.length === 0
+        ? <Scheda style={{ padding: "12px 16px", fontSize: 13, color: S.grigio }}>Nessun avviso.</Scheda>
+        : <div style={{ maxHeight: ALTEZZA_RIGA * 6 + 16, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6, paddingRight: 4 }}>
+            {avvisi.map(a => <RigaAvviso key={a.chiave} a={{ ...a, archivio: undefined }} vaiA={(pagina) => {
+              if (pagina === "archivio-documenti" && a.archivio) { setSottoDaAprire(a.archivio); setClasse(CLASSI.find(c => c.n === "01")); setGiro(g => g + 1); window.scrollTo && window.scrollTo(0, 0); }
+              else vaiA && vaiA(pagina);
+            }} />)}
+          </div>}
       <div style={{ height: 24 }} />
     </div>
   );
