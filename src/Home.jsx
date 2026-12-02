@@ -10,7 +10,7 @@ import { righeAvvisi, pallini } from "./calcoloHome";
 const FUNZIONI = [
   { chiave: "chi-sono", icona: "persona", righe: ["Chi sono.", "Cosa faccio."] },
   { chiave: "costi", icona: "monete", righe: ["Analisi dei costi", "e dei ricavi"] },
-  { chiave: "posta", icona: "busta", righe: ["Posta"] },
+  { chiave: "posta", icona: "busta", righe: ["Posta"], pagina: "posta" }, // versione 414: collegato (Posta con Mail e PEC)
   { chiave: "report", icona: "barre", righe: ["Report di", "analisi"] },
   { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"] },
   { chiave: "contabilita", icona: "calendario", righe: ["Gestione", "contabilità"] },
@@ -38,7 +38,7 @@ function RigaAvviso({ a, vaiA }) {
       <span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.15 }}>{a.titolo}</span>
       <span style={{ fontSize: 13.5, color: grigia ? S.grigio : "#3B4A5C", lineHeight: 1.25, padding: "3px 0" }} title={a.dettaglio || undefined}>{a.dettaglio}</span>
       {a.tasto && a.pagina
-        ? <button onClick={() => vaiA(a.pagina)} style={{ justifySelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#fff", color: S.verde, border: `1.5px solid ${S.verde}`, borderRadius: 4, padding: "5px 12px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: S.font }}>
+        ? <button onClick={() => { if (a.scheda) { try { sessionStorage.setItem("posta-scheda", a.scheda); } catch { /* niente */ } } vaiA(a.pagina); }} style={{ justifySelf: "stretch", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#fff", color: S.verde, border: `1.5px solid ${S.verde}`, borderRadius: 4, padding: "5px 12px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: S.font }}>
             <span>{a.tasto}</span><svg width="22" height="16" viewBox="0 0 30 22" fill="none" stroke={S.verde} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11h23M18 3l8 8-8 8" /></svg>
           </button>
         : <span />}

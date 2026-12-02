@@ -1,4 +1,4 @@
-// Versione 412 (01/12/2026): le righe del riquadro «Avvisi operativi» della Home. Solo calcolo, nessuna lettura del database:
+// Versione 412 (01/12/2026): le righe del riquadro «Avvisi operativi» della Home. Versione 414: la riga «PEC urgenti» vera e il malfunzionamento della posta. Solo calcolo, nessuna lettura del database:
 // i numeri sono quelli che il programma conta già per le strisce in alto e per i numeri rossi del menu.
 // Decisioni del Dott. Bizzarri: 14:13 «tutti e 15 + mail, ma prima i più urgenti»; 14:23 «sopra» (gli urgenti della posta
 // sopra «Costi da ricalcolare»); 14:30 «non parlo di mail ma delle pec»: la prima riga è «PEC urgenti» (nella 412 una riga
@@ -26,8 +26,24 @@ export function righeAvvisi(d) {
   const r = [];
   const aggiungi = (x) => r.push({ ...x, ordine: r.length });
 
-  // 1. PEC urgenti: nella 412 la riga c'è ma non conta niente (la sezione PEC arriva con la 414)
-  if (puo("posta")) aggiungi({ chiave: "pec", stato: "In arrivo", icona: "pec", titolo: "PEC urgenti", dettaglio: "arrivano con la versione 414", grigia: true });
+  // 1. PEC urgenti (versione 414): urgenti e truffe sospette non chiuse; prima di tutto anche il malfunzionamento della posta
+  if (puo("posta")) {
+    const p = d.statoPec;
+    if (p && p.senzaPermesso) { /* senza il permesso PEC la riga non c'è */ }
+    else if (!p) aggiungi({ chiave: "pec", stato: "In arrivo", icona: "pec", titolo: "PEC urgenti", dettaglio: "stato della PEC non ancora letto", grigia: true, primo: true });
+    else {
+      if (p.pec_guasta) aggiungi({ chiave: "pec-guasta", stato: "Da gestire", icona: "triangolo", titolo: "Lettura della PEC ferma", dettaglio: `non riesce da ${p.ritiri_falliti_di_fila} ritiri di fila: guardare la casella PEC`, tasto: "Posta", pagina: "posta", scheda: "pec", primo: true });
+      if (p.mail_ferma) aggiungi({ chiave: "mail-ferma", stato: "Da gestire", icona: "triangolo", titolo: "Posta normale ferma", dettaglio: "nessuna mail arrivata da più di un giorno", tasto: "Posta", pagina: "posta", primo: true });
+      const u = Number(p.urgenti_aperte) || 0;
+      if (u > 0) aggiungi({ chiave: "pec", stato: "Da gestire", icona: "pec", titolo: piu(u, "1 PEC urgente", "N PEC urgenti"), dettaglio: [Number(p.scadute_aperte) ? `${p.scadute_aperte} scadute e non chiuse` : "", Number(p.non_lette_da_claude) ? `${p.non_lette_da_claude} non lette da Claude` : ""].filter(Boolean).join(" · ") || "urgenti o truffe sospette, non chiuse", tasto: "Vai alle PEC", pagina: "posta", scheda: "pec", primo: true });
+      else {
+        // nessuna urgente: la riga resta attiva se ci sono PEC scadute e non chiuse o non lette da Claude (ricontrollo, difetto 9)
+        const sc = Number(p.scadute_aperte) || 0, nl = Number(p.non_lette_da_claude) || 0;
+        const attiva = sc > 0 || nl > 0;
+        aggiungi({ chiave: "pec", stato: sc > 0 ? "Scaduto" : attiva ? "Da gestire" : "In arrivo", icona: "pec", titolo: "PEC urgenti", dettaglio: ["nessuna urgente", sc ? `${sc} scadute e non chiuse` : "", nl ? `${nl} non lette da Claude` : ""].filter(Boolean).join(" · "), grigia: !attiva, tasto: attiva ? "Vai alle PEC" : "", pagina: attiva ? "posta" : null, scheda: "pec", primo: true });
+      }
+    }
+  }
 
   // 2. costi da ricalcolare (versione 236)
   if (d.avvisoCalcoli && puo("costi")) aggiungi({ chiave: "costi", stato: "Da aggiornare", icona: "monete", titolo: "Costi da ricalcolare", dettaglio: dettaglioCalcoli(d.statoCalcoli) || d.avvisoCalcoli, aiuto: d.avvisoCalcoli, tasto: "Aggiorna i costi", pagina: "costi" });
@@ -107,7 +123,8 @@ export function righeAvvisi(d) {
   // 16. ovini da verificare con Sborchia (versione 323)
   if (d.verificheAnimali > 0 && puo("verifiche-ovini")) aggiungi({ chiave: "ovini", stato: "Da verificare", icona: "pecora", titolo: piu(d.verificheAnimali, "1 punto degli ovini da verificare", "N punti degli ovini da verificare"), dettaglio: "", tasto: "Ovini da verificare", pagina: "verifiche-ovini" });
 
-  return r.sort((a, b) => (PESO[a.stato] - PESO[b.stato]) || (a.ordine - b.ordine));
+  // versione 414: le righe della PEC e del malfunzionamento della posta restano sempre in cima (decisioni del 01/12 ore 14:23 e 14:30)
+  return r.sort((a, b) => ((b.primo ? 1 : 0) - (a.primo ? 1 : 0)) || (PESO[a.stato] - PESO[b.stato]) || (a.ordine - b.ordine));
 }
 
 // i pallini rossi sui pulsanti grandi (disegno approvato: Analisi dei costi, Posta, Controllo prezzi)
@@ -115,7 +132,7 @@ export function pallini(d) {
   const puo = d.puo || (() => false);
   return {
     costi: !!d.avvisoCalcoli && puo("costi"),
-    posta: d.postaDaAprire > 0 && puo("posta"),
+    posta: (d.postaDaAprire > 0 || Number(d.statoPec?.urgenti_aperte) > 0) && puo("posta"),
     prezzi: d.descrizioniDaAssegnare > 0 && (puo("da-sistemare-prezzi") || puo("famiglie-prodotto")),
   };
 }

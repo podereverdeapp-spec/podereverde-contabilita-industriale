@@ -149,7 +149,8 @@ import ColtClassifiche from "./ColtClassifiche";
 import ColtRegistroLavori from "./ColtRegistroLavori";
 import Ricerca from "./Ricerca";
 import RegistroComunicazioni from "./RegistroComunicazioni";
-import Posta, { contaPostaDaAprire } from "./Posta"; // versione 364
+import { contaPostaDaAprire } from "./Posta"; // versione 364
+import PostaDueSchede, { statoPec } from "./PostaPec"; // versione 414: Posta con le schede «Mail» e «PEC»
 import Home from "./Home"; // versione 412
 import ArchivioDocumenti from "./ArchivioDocumenti"; // versione 413
 import CompletaAnagraficheAruba from "./CompletaAnagraficheAruba";
@@ -590,6 +591,16 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
     window.addEventListener("posta-cambiata", controlla);
     return () => { attivo = false; clearInterval(timer); window.removeEventListener("posta-cambiata", controlla); };
   }, [tab]);
+  // Versione 414: stato della PEC (urgenti aperte, malfunzionamento) per la Home, all'apertura, a ogni cambio di pagina e ogni 5 minuti
+  const [statoDellaPec, setStatoDellaPec] = useState(null);
+  useEffect(() => {
+    if (!puo("posta")) return undefined;
+    let attivo = true;
+    const controlla = () => statoPec().then(s => { if (attivo) setStatoDellaPec(s); }).catch(() => {});
+    controlla();
+    const timer = setInterval(controlla, 5 * 60 * 1000);
+    return () => { attivo = false; clearInterval(timer); };
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   // Versione 370: anticipi su fattura da ricevere che chiedono un'azione (fattura arrivata da controllare, in ritardo, segnalazione)
   const [anticipiDaGuardare, setAnticipiDaGuardare] = useState(0);
   const [avvisiSoci, setAvvisiSoci] = useState(0); // versione 408
@@ -647,7 +658,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 413</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 414</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -815,7 +826,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="413" vaiA={vaiA} dati={{ puo, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="414" vaiA={vaiA} dati={{ puo, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
@@ -979,7 +990,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-incassi-pagamenti" && <DocumentoIstruzioni doc={ISTRUZIONI_INCASSI_PAGAMENTI} />}
         {tab === "istr-prima-nota" && <DocumentoIstruzioni doc={ISTRUZIONI_PRIMA_NOTA} />}
         {tab === "registro-comunicazioni" && <RegistroComunicazioni />}
-        {tab === "posta" && <Posta />}
+        {tab === "posta" && <PostaDueSchede versione="414" />}
         {tab === "completa-anagrafiche" && <CompletaAnagraficheAruba />}
         {tab === "glossario" && <Glossario />}
         {tab === "parametri" && <Parametri />}
