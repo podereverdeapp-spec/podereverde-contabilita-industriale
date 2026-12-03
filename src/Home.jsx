@@ -24,7 +24,7 @@ export const ALTEZZA_RIGA = 50;   // riquadro degli avvisi: si vedono circa 6 ri
 // versione 415: la riga si usa anche nella pagina dell'Archivio (decisione del Dott. Bizzarri del 01/12/2026 ore 15:58: «gli allert devono comparire come nella schermata home»)
 export function RigaAvviso({ a, vaiA }) {
   const grigia = !!a.grigia;
-  const rossa = a.stato === "Da aggiornare";
+  const rossa = a.stato === "Da aggiornare" && !grigia; // versione 423: una riga grigia (che informa) non ha il bordo rosso
   const coloreIcona = grigia ? S.grigio : a.stato === "Da verificare" ? S.arancio : S.rosso;
   const fondoIcona = grigia ? S.grigioChiaro : a.stato === "Da verificare" ? S.arancioChiaro : S.rossoChiaro;
   return (

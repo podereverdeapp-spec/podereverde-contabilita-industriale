@@ -4,6 +4,9 @@
 // 12:31 «OK» al giro (claude/tenente_giro_controllo_prezzi_03_12.md); 12:36 «OK» al Glossario della sezione; 12:50 «SI» (la voce
 // «Parametri della ricerca» la vede solo chi ha già la pagina Parametri); 12:53 «A» (si costruisce subito sopra la 416).
 // Le pagine aperte da qui sono quelle di oggi, senza cambiamenti nel calcolo. La sezione non dà permessi nuovi.
+// Versione 422 (Tenente, 03/12/2026; decisioni del 03/12 ore 14:49 «a», 15:03 «a», 15:19 «b», 15:23 «c», 15:35 «A»): la voce «Confronto tra prodotti»
+// non è più «in costruzione»; la vede chi può aprire «Variazione prezzi» o «Prodotti, famiglie e tipi». Nei Parametri della ricerca
+// entrano i mesi oltre i quali un prezzo non conta nella differenza di costo annua.
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import VariazionePrezzi from "./VariazionePrezzi";
@@ -12,6 +15,7 @@ import FamiglieProdotto from "./FamiglieProdotto";
 import DaSistemare from "./DaSistemare";
 import IstruzioniPrezziAcquisto from "./IstruzioniPrezziAcquisto";
 import Glossario from "./Glossario";
+import ConfrontoProdotti from "./ConfrontoProdotti";
 import { RegolePulizia } from "./Parametri";
 
 const S = {
@@ -40,7 +44,7 @@ export const GRUPPI = [
   ]},
   { titolo: "Scegli l'analisi", voci: [
     { id: "variazione", titolo: "Variazione prezzi", icona: "⚠️", pagina: "variazione-prezzi" },
-    { id: "confronto", titolo: "Confronto tra prodotti", icona: "⚖️", inCostruzione: true },
+    { id: "confronto", titolo: "Confronto tra prodotti", icona: "⚖️", pagine: ["variazione-prezzi", "famiglie-prodotto"] },
     { id: "incrementi", titolo: "Incrementi prezzi degli articoli", icona: "🏷️", pagina: "articoliprezzi" },
     { id: "famiglie", titolo: "Prodotti, famiglie e tipi", icona: "🗂️", pagina: "famiglie-prodotto" },
   ]},
@@ -50,7 +54,7 @@ export const GRUPPI = [
 // il Glossario della sezione (testo della sezione) e i Parametri solo se ha la pagina Parametri (decisione delle 12:50)
 export function vociVisibili(puo) {
   const p = typeof puo === "function" ? puo : () => false;
-  return GRUPPI.map(g => ({ ...g, voci: g.voci.filter(v => v.inCostruzione || (v.parte ? p(v.parte) : v.pagina ? p(v.pagina) : true)) })).filter(g => g.voci.length);
+  return GRUPPI.map(g => ({ ...g, voci: g.voci.filter(v => v.inCostruzione || (v.parte ? p(v.parte) : v.pagina ? p(v.pagina) : v.pagine ? v.pagine.some(x => p(x)) : true)) })).filter(g => g.voci.length);
 }
 
 function Scheda({ children, style }) {
@@ -79,7 +83,7 @@ function VoceMenu({ v, scelta, numero, onClick }) {
 
 // «Parametri della ricerca»: zona di consegna, raggio e le 5 soglie del Controllo prezzi (tabella ci_parametri, stesso salvataggio
 // della pagina Parametri); sotto, le regole di pulizia dei nomi (si vedono; le cambia solo il Dott. Bizzarri, bloccato nel database).
-export const CHIAVI_PARAMETRI = ["ricerca_zona_consegna", "ricerca_raggio_km", "prezzi_soglia_spesa", "prezzi_soglia_fattura", "prezzi_soglia_aumento", "prezzi_gravita_media_euro", "prezzi_gravita_alta_euro"];
+export const CHIAVI_PARAMETRI = ["ricerca_zona_consegna", "ricerca_raggio_km", "prezzi_soglia_spesa", "prezzi_soglia_fattura", "prezzi_soglia_aumento", "prezzi_gravita_media_euro", "prezzi_gravita_alta_euro", "prezzi_confronto_mesi_validita"];
 
 export function ParametriRicerca() {
   const [righe, setRighe] = useState(null);
@@ -97,6 +101,7 @@ export function ParametriRicerca() {
     if (!daSalvare.length) return;
     for (const [chiave, valore] of daSalvare) {
       if (chiave === "ricerca_zona_consegna") { if (!String(valore).trim()) return setMessaggio({ errore: true, testo: "La zona di consegna non può restare vuota." }); }
+      else if (chiave === "prezzi_confronto_mesi_validita") { if (!(/^\d+$/.test(String(valore).trim()) && Number(valore) > 0)) return setMessaggio({ errore: true, testo: `«${(righe.find(r => r.chiave === chiave) || {}).descrizione || chiave}»: va scritto un numero intero di mesi maggiore di zero.` }); }
       else if (!(/^\d+(\.\d+)?$/.test(String(valore).trim()) && Number(valore) > 0)) return setMessaggio({ errore: true, testo: `«${(righe.find(r => r.chiave === chiave) || {}).descrizione || chiave}»: va scritto un numero maggiore di zero (con zero il calcolo non usa il parametro).` });
     }
     // Versione 420: la gravità alta deve restare sopra la media, contando anche il valore già salvato
@@ -119,7 +124,7 @@ export function ParametriRicerca() {
     <div style={{ display: "grid", gap: 12 }}>
       <Scheda style={{ padding: "14px 18px" }}>
         <b style={{ fontSize: 15 }}>⚙️ Parametri della ricerca</b>
-        <p style={{ fontSize: 12.5, color: S.grigio, margin: "6px 0 10px" }}>Zona e raggio servono al testo di ricerca dei fornitori alternativi (Variazione prezzi); le soglie decidono quali prodotti entrano nei rincari e la loro gravità. Sono gli stessi valori della pagina «Parametri»: cambiarli qui li cambia anche lì.</p>
+        <p style={{ fontSize: 12.5, color: S.grigio, margin: "6px 0 10px" }}>Zona e raggio servono al testo di ricerca dei fornitori alternativi (Variazione prezzi); le soglie decidono quali prodotti entrano nei rincari e la loro gravità; i mesi del Confronto tra prodotti dicono quando un prezzo è troppo vecchio per la differenza di costo annua. Sono gli stessi valori della pagina «Parametri»: cambiarli qui li cambia anche lì.</p>
         {righe === null ? <div style={{ fontSize: 13, color: S.grigio }}>Lettura in corso…</div> : righe.map(p => {
           const testo = p.chiave === "ricerca_zona_consegna";
           const val = modifiche[p.chiave] !== undefined ? modifiche[p.chiave] : p.valore;
@@ -228,6 +233,7 @@ export default function ControlloPrezzi({ onHome, vaiA, sezioni = [], puo, numer
           {voce && voce.id === "variazione" && <Scheda style={{ padding: 4 }}><VariazionePrezzi onNavigate={vaiA} /></Scheda>}
           {voce && voce.id === "incrementi" && <Scheda style={{ padding: 4 }}><ArticoliPrezzi /></Scheda>}
           {voce && voce.id === "famiglie" && <Scheda style={{ padding: 4 }}><FamiglieProdotto /></Scheda>}
+          {voce && voce.id === "confronto" && <Scheda style={{ padding: 4 }}><ConfrontoProdotti puoFamiglie={typeof puo === "function" && puo("famiglie-prodotto")} apriFamiglie={tutte.some(v => v.id === "famiglie") ? () => apri(tutte.find(v => v.id === "famiglie")) : null} /></Scheda>}
         </div>
       </div>
       <div style={{ height: 24 }} />

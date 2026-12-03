@@ -10,7 +10,8 @@ import { useEffect, useMemo } from "react";
 import { C } from "./style";
 import { useStatoBreakEven, caricaSeServe } from "./statoBreakEven";
 import { analisiReport } from "./calcoloReportBreakEven";
-import { SPECIE, suiniLottoAnomali } from "./analisiBreakEven";
+import { SPECIE, suiniLottoAnomali, elencoPeriodi } from "./analisiBreakEven";
+import RigaCostiReport from "./RigaCostiReport"; // versione 423: riga «Costi da ricalcolare» in cima al report
 import { Sezione } from "./ReportAnalisiParti";
 import { Avviso, Titolo, riquadro, th, td, sx, bottone, euro, numero, perc, NOMI, COLORE, TESTO_RISULTATO } from "./ComuniBreakEven";
 
@@ -18,7 +19,14 @@ const COLORE_STATO = { raggiunto: C.green, vicino: C.yellow, "fuori portata": C.
 const ETICHETTA_STATO = { raggiunto: "Pareggio raggiunto", vicino: "Pareggio vicino", "fuori portata": "Pareggio fuori portata", irraggiungibile: "Pareggio irraggiungibile" };
 const colRis = v => ((v ?? 0) >= 0 ? C.green : C.red);
 
-export default function ReportBreakEven({ onNavigate }) {
+// versione 423: gli anni solari che i periodi del report toccano (anni completi e anni mobili, che stanno su due anni)
+function anniDeiPeriodi() {
+  const anni = new Set();
+  elencoPeriodi().forEach(p => { for (let a = Number(p.da.slice(0, 4)); a <= Number(p.a.slice(0, 4)); a++) anni.add(a); });
+  return [...anni].sort((x, y) => x - y);
+}
+
+export default function ReportBreakEven({ onNavigate, costi }) {
   const s = useStatoBreakEven();
   useEffect(() => { caricaSeServe(); }, []);
   const r = useMemo(() => (s.A ? analisiReport(s.A) : null), [s.A]);
@@ -30,6 +38,7 @@ export default function ReportBreakEven({ onNavigate }) {
         Dove siamo rispetto al pareggio, perché, quali leve contano e quanto, e — dove il pareggio non si raggiunge — quali alternative ci sono, con i numeri.
         Si calcola alla prima apertura; per rifarlo con i dati inseriti dopo, premere «Ricalcola con i dati di adesso». Gli strumenti per provare altre ipotesi sono nella cartella «Analisi Costi», sottocartella «Analisi Break Even».
       </p>
+      <div style={{ marginTop: 10 }}><RigaCostiReport costi={costi} guardati={{ tipo: "breakeven", anni: anniDeiPeriodi() }} /></div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
         <button onClick={() => caricaSeServe(true)} disabled={s.caricamento} style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 6, padding: "7px 14px", fontSize: 13.5, cursor: s.caricamento ? "default" : "pointer" }}>
           {s.caricamento ? "Calcolo in corso…" : "Ricalcola con i dati di adesso"}

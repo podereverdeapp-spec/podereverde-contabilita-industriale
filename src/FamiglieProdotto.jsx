@@ -2,11 +2,14 @@
 // (scelta del Dott. Bizzarri del 9 ottobre 2026: una tabella del programma che si vede e si corregge).
 // Le famiglie servono al report «Attenzione Variazione Prezzi». Si scrive nel database solo quando l'utente
 // cambia una famiglia o assegna una descrizione.
+// Versione 422 (Tenente, 03/12/2026; decisioni del Dott. Bizzarri del 03/12 ore 15:03 «a» e 15:35 «A», giro approvato alle 15:07):
+// i tipi di prodotto (tabella ci_tipi_prodotto) e la colonna «Tipo» delle famiglie, per il «Confronto tra prodotti».
+// Li cambia solo chi ha «Può sistemare i prodotti» (bloccato nel database). Le famiglie miste non hanno tipo finché non sono divise.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import { C, FONT } from "./style";
 import { fetchAllPages } from "./parsingUtils";
-import { normalizza, it, data, UNITA, CENTRI_PRODOTTO, fornitoriSeguiti, regolaPerTutti } from "./calcoloVariazionePrezzi";
+import { normalizza, it, data, UNITA, CENTRI_PRODOTTO, fornitoriSeguiti, regolaPerTutti, FAMIGLIE_MISTE } from "./calcoloVariazionePrezzi";
 import { oggiRoma } from "./dateRoma";
 import { RIFERIMENTI } from "./riferimentiEsterni";
 import { Sezione, stileTabella as T } from "./ReportAnalisiParti";
@@ -14,6 +17,10 @@ import { NavigazionePagine } from "./FatturePassive";
 
 const NOMI_UNITA = { tonnellata: "tonnellata", quintale: "quintale", kg: "kg", litro: "litro", pezzo: "pezzo", importo: "importo a fattura" };
 const ESCLUSA = "escludi";
+const CAMPI_FAMIGLIA = "id, nome, unita, prodotto_mercato, caratteristiche, note";
+// versione 422: centri di costo dei prodotti che restano senza tipo (decisione del 26/11 ore 12:15: medicinali, polizze, rete, telo,
+// concimi e fitofarmaci): le loro spese non fanno scattare l'avviso «famiglie senza tipo»
+const CENTRI_SENZA_TIPO = ["Medicinali Veterinari", "Assicurazioni R.C.T.O. - E rischi", "Assicurazioni R.C.A.", "Coltivazione Reti e Film", "Coltivazione Concimi e Fitosanitari"];
 
 async function tutte(tabella, colonne, ordine = "id") {
   const { data: righe, error } = await fetchAllPages((da, a) => supabase.from(tabella).select(colonne).order(ordine).range(da, a));
@@ -33,6 +40,12 @@ export default function FamiglieProdotto() {
   const [nuova, setNuova] = useState({ nome: "", unita: "tonnellata", prodotto_mercato: "", caratteristiche: "" });
   const [modifiche, setModifiche] = useState({});
   const [salvando, setSalvando] = useState(false);
+  // versione 422: tipi di prodotto
+  const [tipi, setTipi] = useState([]);
+  const [erroreTipi, setErroreTipi] = useState(null);
+  const [nuovoTipo, setNuovoTipo] = useState("");
+  const [soloSenzaTipo, setSoloSenzaTipo] = useState(false);
+  const [spesa3, setSpesa3] = useState({});   // descrizione → spesa degli ultimi 3 anni
   // Versione 376: regole «stesso fornitore e la descrizione comincia con»
   const [regole, setRegole] = useState([]);
   const [fornitori, setFornitori] = useState([]);
@@ -51,21 +64,28 @@ export default function FamiglieProdotto() {
   async function carica() {
     setErrore(null);
     try {
-      const [f, m, art, fat, forn, merc, reg] = await Promise.all([
-        tutte("ci_famiglie_prodotto", "id, nome, unita, prodotto_mercato, caratteristiche, note", "nome"),
+      // versione 422: con il tipo; se la colonna manca (SQL della versione 422 non lanciato) la pagina funziona come prima
+      let erroreT = null;
+      const [f, m, art, fat, forn, merc, reg, tp] = await Promise.all([
+        tutte("ci_famiglie_prodotto", `${CAMPI_FAMIGLIA}, tipo_id`, "nome").catch(e => { erroreT = e.message; return tutte("ci_famiglie_prodotto", CAMPI_FAMIGLIA, "nome"); }),
         tutte("ci_famiglie_prodotto_descrizioni", "id, descrizione_norm, famiglia_id"),
         tutte("ci_articoli_fattura", "id, fattura_id, descrizione, totale_riga, centro_costo, area"),
         tutte("ci_fatture", "id, data, tipo, fornitore_id"),
         tutte("ci_fornitori", "id, nome"),
         tutte("coltivazione_prezzi_mercato", "prodotto", "prodotto").catch(() => []),
         tutte("ci_famiglie_prodotto_regole", "id, fornitore_id, inizia_con, famiglia_id").catch(e => { setErroreRegole(`Le regole non si leggono (${e.message}): va lanciato il file 1_contabilita_strutture_v376_regole_prodotti.sql.`); return []; }),
+        tutte("ci_tipi_prodotto", "id, nome", "nome").catch(e => { erroreT = erroreT || e.message; return null; }),
       ]);
+      setTipi(tp || []); setErroreTipi(erroreT || tp === null ? `I tipi di prodotto non si leggono (${erroreT || "tabella ci_tipi_prodotto"}): va lanciato l'SQL della versione 422.` : null);
       const fm = new Map(fat.map(x => [x.id, x])), fn = new Map(forn.map(x => [x.id, x.nome]));
       const mm = new Map(m.map(x => [x.descrizione_norm, x]));
       // versione 376: fornitori di cui si seguono già dei prodotti (le loro descrizioni nuove si mostrano anche fuori dai centri dei prodotti)
       // (stessa funzione del calcolo, così il numero della pagina è quello del numero rosso del menu)
       const seguiti = fornitoriSeguiti(art, m, f, reg, fm);
       const da24 = new Date(new Date(oggiRoma()) - 730 * 86400000).toISOString().slice(0, 10);
+      // versione 422: «spese negli ultimi 3 anni» = dal 1° gennaio di due anni fa (i tre anni che si scelgono nel Confronto tra prodotti)
+      const da3anni = `${Number(oggiRoma().slice(0, 4)) - 2}-01-01`;
+      const sp3 = {};
       const per = new Map();
       for (const a of art) {
         const ft = fm.get(a.fattura_id); if (!ft || ft.tipo !== "PASSIVA") continue;
@@ -78,9 +98,10 @@ export default function FamiglieProdotto() {
         if (String(ft.data).slice(0, 10) >= da24 && (parseFloat(a.totale_riga) || 0) > 0 && (a.area || "").trim() !== "Ammortamenti"
             && (CENTRI_PRODOTTO.includes(centro) || seguiti.has(ft.fornitore_id))) { x.recente = true; x.fornitoriRecenti.add(ft.fornitore_id); } x.spesa += parseFloat(a.totale_riga) || 0; x.righe++;
         if (String(ft.data) > x.ultima) x.ultima = String(ft.data).slice(0, 10);
+        if (String(ft.data).slice(0, 10) >= da3anni && (parseFloat(a.totale_riga) || 0) > 0 && !CENTRI_SENZA_TIPO.includes(centro)) sp3[n] = (sp3[n] || 0) + (parseFloat(a.totale_riga) || 0);
         per.set(n, x);
       }
-      setFamiglie(f); setMappa(mm); setRegole(reg); setFornitori(forn.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome))));
+      setFamiglie(f); setMappa(mm); setSpesa3(sp3); setRegole(reg); setFornitori(forn.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome))));
       setDescrizioni([...per.values()].map(x => ({ ...x, centri: [...x.centri].join(", "), fornitori: [...x.fornitori].join(", "), fornitoriId: [...x.fornitoriId], fornitoriRecenti: [...x.fornitoriRecenti] })).sort((a, b) => b.spesa - a.spesa));
       setMercati([...new Set(merc.map(x => x.prodotto).concat(Object.keys(RIFERIMENTI.mercatiEsterni || {})))].sort());
     } catch (e) {
@@ -103,10 +124,24 @@ export default function FamiglieProdotto() {
   async function salvaFamiglia(f) {
     if (senzaPermesso()) return;
     const m = modifiche[f.id]; if (!m) return;
+    if ("tipo_id" in m && m.tipo_id && FAMIGLIE_MISTE.includes(f.id)) { setMessaggio(`«${f.nome}» è una famiglia mista: il tipo si dà dopo averla divisa. Niente è stato cambiato.`); return; }
     setSalvando(true); setMessaggio(null);
-    const { error } = await supabase.from("ci_famiglie_prodotto").update(m).eq("id", f.id);
+    // versione 422: prima di salvare si rilegge la famiglia; se un'altra persona l'ha cambiata dopo l'apertura della pagina, non si salva
+    const campi = Object.keys(m);
+    const { data: ora, error: eL } = await supabase.from("ci_famiglie_prodotto").select(campi.join(", ")).eq("id", f.id).maybeSingle();
+    if (eL || !ora) { setSalvando(false); setMessaggio(`Errore: la famiglia non si rilegge (${eL ? eL.message : "non trovata"}). Niente è stato cambiato.`); return; }
+    const cambiati = campi.filter(k => String(ora[k] ?? "") !== String(f[k] ?? ""));
+    if (cambiati.length) {
+      setSalvando(false);
+      setFamiglie(famiglie.map(x => (x.id === f.id ? { ...x, ...ora } : x)));
+      const r = { ...modifiche }; delete r[f.id]; setModifiche(r);
+      setMessaggio(`⚠️ «${f.nome}» è stata cambiata da un'altra persona dopo l'apertura della pagina (${cambiati.map(k => (k === "tipo_id" ? "tipo" : k)).join(", ")}). Niente è stato salvato: la riga mostra adesso i valori del database; rifare la modifica se serve ancora.`);
+      return;
+    }
+    const { data: salvate, error } = await supabase.from("ci_famiglie_prodotto").update(m).eq("id", f.id).select("id");
     setSalvando(false);
     if (error) { setMessaggio(`Errore: ${error.message}`); return; }
+    if (!salvate || !salvate.length) { setMessaggio(`«${f.nome}» non è stata salvata: il database non ha cambiato la riga (permesso «Può sistemare i prodotti»?).`); return; }
     setFamiglie(famiglie.map(x => (x.id === f.id ? { ...x, ...m } : x)));
     const r = { ...modifiche }; delete r[f.id]; setModifiche(r);
     setMessaggio(`Famiglia «${m.nome || f.nome}» salvata.`);
@@ -125,6 +160,20 @@ export default function FamiglieProdotto() {
     setMessaggio(`Famiglia «${riga.nome}» creata.`);
   }
 
+  // versione 422: nuovo tipo di prodotto (stesso nome, anche con maiuscole o spazi diversi: lo rifiuta il database)
+  async function creaTipo() {
+    if (senzaPermesso()) return;
+    const nome = nuovoTipo.replace(/\s+/g, " ").trim();
+    if (!nome) { setMessaggio("Scrivere il nome del tipo."); return; }
+    if (tipi.some(t => t.nome.trim().toLowerCase() === nome.toLowerCase())) { setMessaggio(`Il tipo «${nome}» c'è già. Niente è stato creato.`); return; }
+    setSalvando(true); setMessaggio(null);
+    const { data: ins, error } = await supabase.from("ci_tipi_prodotto").insert({ nome }).select("id, nome");
+    setSalvando(false);
+    if (error) { setMessaggio(/duplicate|unique/i.test(error.message) ? `Il tipo «${nome}» c'è già (creato da un'altra persona). Niente è stato creato.` : `Errore: ${error.message}`); return; }
+    setTipi([...tipi, ...(ins || [])].sort((a, b) => a.nome.localeCompare(b.nome)));
+    setNuovoTipo("");
+    setMessaggio(`Tipo «${nome}» creato.`);
+  }
   // versione 376: regola che copre una descrizione (solo se la descrizione non è assegnata una per una)
   const regolaDi = x => regolaPerTutti(regole, x.n, x.fornitoriRecenti && x.fornitoriRecenti.length ? x.fornitoriRecenti : x.fornitoriId);
   const nomeFamiglia = id => (famiglie.find(f => f.id === id) || {}).nome || "?";
@@ -154,6 +203,17 @@ export default function FamiglieProdotto() {
     carica();
     setMessaggio(`Regola tolta: ${nomeFornitore(r.fornitore_id)}, «${r.inizia_con}…». Le descrizioni che copriva tornano da assegnare (se non sono assegnate una per una).`);
   }
+  const conTipo = !erroreTipi && famiglie.some(f => "tipo_id" in f);
+  // famiglie con spese negli ultimi 3 anni (descrizioni assegnate una per una o con una regola), miste escluse
+  const spesaFamiglia = useMemo(() => {
+    const c = {};
+    for (const x of descrizioni) { const sp = spesa3[x.n]; if (!sp) continue; const mm = mappa.get(x.n); const fid = mm ? mm.famiglia_id : (regolaDi(x) || {}).famiglia_id; if (fid) c[fid] = (c[fid] || 0) + sp; }
+    return c;
+  }, [descrizioni, spesa3, mappa, regole]); // eslint-disable-line react-hooks/exhaustive-deps
+  // fuori dall'avviso anche le famiglie a fattura o al mese (non si confrontano a quantità)
+  const senzaTipo = conTipo ? famiglie.filter(f => !f.tipo_id && !FAMIGLIE_MISTE.includes(f.id) && !["importo", "mese"].includes(f.unita) && spesaFamiglia[f.id] > 0) : [];
+  const famiglieTabella = soloSenzaTipo ? senzaTipo : famiglie;
+
   const contaPerFamiglia = useMemo(() => { const c = {}; for (const x of mappa.values()) if (x.famiglia_id) c[x.famiglia_id] = (c[x.famiglia_id] || 0) + 1; return c; }, [mappa]);
   const visibili = descrizioni.filter(x => {
     const m = mappa.get(x.n);
@@ -239,15 +299,41 @@ export default function FamiglieProdotto() {
         </div>
       </Sezione>
 
+      {/* versione 422: tipi di prodotto */}
+      <Sezione titolo={`Tipi di prodotto (${tipi.length})`} sottotitolo="Il tipo raggruppa famiglie diverse che servono alla stessa cosa (per esempio due mangimi per bovini all'ingrasso di fornitori diversi): il «Confronto tra prodotti» mette a confronto le famiglie dello stesso tipo. Il tipo di una famiglia si sceglie nella tabella delle famiglie qui sotto. Un tipo non si cancella.">
+        {erroreTipi && <div style={{ background: "#F8E1DE", color: "#9B2C20", padding: 8, borderRadius: 8, marginBottom: 8, fontSize: 13 }}>{erroreTipi}</div>}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {tipi.map(t => { const n = famiglie.filter(f => f.tipo_id === t.id).length; return (
+            <span key={t.id} style={{ border: `1px solid ${C.border}`, background: "#fff", borderRadius: 14, padding: "3px 10px", fontSize: 12.5 }}>{t.nome} <b style={{ color: n ? C.primary : C.muted }}>· {n} {n === 1 ? "famiglia" : "famiglie"}</b></span>); })}
+          {!tipi.length && !erroreTipi && <span style={{ fontSize: 13, color: C.muted }}>Nessun tipo.</span>}
+        </div>
+        {permesso && !erroreTipi && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+          <input aria-label="Nome del nuovo tipo" placeholder="Nome del nuovo tipo (es. Miscuglio erbaio autunnale)" value={nuovoTipo} onChange={e => setNuovoTipo(e.target.value)} style={{ ...campo, width: 340 }} />
+          <button disabled={salvando} onClick={creaTipo} style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 6, padding: "6px 14px" }}>➕ Nuovo tipo</button>
+        </div>}
+      </Sezione>
+
       <Sezione titolo={`Famiglie (${famiglie.length})`} sottotitolo="Unità = come si mostra il prezzo (il calcolo è sempre in € al kg o al litro). Prodotto di mercato = il listino di confronto. Le caratteristiche tecniche finiscono nel testo di ricerca dei fornitori.">
+        {conTipo && senzaTipo.length > 0 && <div role="status" style={{ background: "#FFF4E0", color: "#8A5A00", padding: 10, borderRadius: 8, marginBottom: 8, fontSize: 13.5, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ flex: 1 }}>⚠️ {senzaTipo.length} {senzaTipo.length === 1 ? "famiglia con spese negli ultimi 3 anni non ha" : "famiglie con spese negli ultimi 3 anni non hanno"} il tipo: non entrano nel «Confronto tra prodotti». Non sono contati medicinali, polizze, reti, teli, concimi e fitofarmaci (senza tipo per decisione del 26/11) né le famiglie a fattura o al mese.</span>
+          <button onClick={() => setSoloSenzaTipo(v => !v)} style={{ border: "1px solid #8A5A00", background: "#fff", color: "#8A5A00", borderRadius: 6, padding: "4px 10px", fontWeight: 700, cursor: "pointer" }}>{soloSenzaTipo ? "Mostra tutte le famiglie" : "Mostra solo queste"}</button>
+        </div>}
+        {soloSenzaTipo && !senzaTipo.length && <p style={{ fontSize: 13, color: C.muted }}>Tutte le famiglie con spese negli ultimi 3 anni hanno il tipo. <button onClick={() => setSoloSenzaTipo(false)} style={{ fontSize: 12 }}>Mostra tutte le famiglie</button></p>}
         <div style={{ overflowX: "auto" }}><table style={T.tabella}>
-          <thead><tr><th style={T.thSx}>Nome</th><th style={T.thSx}>Unità</th><th style={T.thSx}>Prodotto di mercato</th><th style={T.thSx}>Caratteristiche tecniche</th><th style={T.th}>Descrizioni</th><th style={T.th}></th></tr></thead>
-          <tbody>{famiglie.map(f => {
+          <thead><tr><th style={T.thSx}>Nome</th>{conTipo && <th style={T.thSx}>Tipo</th>}<th style={T.thSx}>Unità</th><th style={T.thSx}>Prodotto di mercato</th><th style={T.thSx}>Caratteristiche tecniche</th><th style={T.th}>Descrizioni</th><th style={T.th}></th></tr></thead>
+          <tbody>{famiglieTabella.map(f => {
             const m = { ...f, ...(modifiche[f.id] || {}) };
             const cambia = (k, v) => setModifiche({ ...modifiche, [f.id]: { ...(modifiche[f.id] || {}), [k]: v } });
             return (
               <tr key={f.id}>
                 <td style={T.tdSx}><input value={m.nome} onChange={e => cambia("nome", e.target.value)} style={{ ...campo, width: 230 }} /></td>
+                {conTipo && <td style={T.tdSx}>{FAMIGLIE_MISTE.includes(f.id)
+                  ? <span style={{ fontSize: 12, color: C.muted }} title="Famiglia con più prodotti, ognuno con il suo nome: il tipo si dà dopo averla divisa">famiglia mista: va divisa
+                    {/* se il tipo è stato messo dal database, si vede e si può solo togliere */}
+                    {f.tipo_id && <select aria-label={`Tipo di ${f.nome}`} value={m.tipo_id ? String(m.tipo_id) : ""} disabled={!permesso} onChange={e => cambia("tipo_id", e.target.value ? Number(e.target.value) : null)} style={{ ...campo, maxWidth: 220, marginLeft: 6 }}>
+                      <option value="">— senza tipo —</option><option value={String(f.tipo_id)}>{(tipi.find(t => t.id === f.tipo_id) || {}).nome || "?"} (da togliere)</option></select>}</span>
+                  : <select aria-label={`Tipo di ${f.nome}`} value={m.tipo_id ? String(m.tipo_id) : ""} disabled={!permesso} onChange={e => cambia("tipo_id", e.target.value ? Number(e.target.value) : null)} style={{ ...campo, maxWidth: 220, background: m.tipo_id ? "#fff" : spesaFamiglia[f.id] > 0 ? "#FBF0D9" : "#fff" }}>
+                    <option value="">— senza tipo —</option>{tipi.map(t => <option key={t.id} value={String(t.id)}>{t.nome}</option>)}</select>}</td>}
                 <td style={T.tdSx}><select value={m.unita} onChange={e => cambia("unita", e.target.value)} style={campo}>{Object.keys(UNITA).map(u => <option key={u} value={u}>{NOMI_UNITA[u]}</option>)}</select></td>
                 <td style={T.tdSx}><input list="mercati" value={m.prodotto_mercato || ""} onChange={e => cambia("prodotto_mercato", e.target.value || null)} style={{ ...campo, width: 170 }} /></td>
                 <td style={T.tdSx}><textarea value={m.caratteristiche || ""} onChange={e => cambia("caratteristiche", e.target.value || null)} rows={2} style={{ ...campo, width: 300 }} /></td>

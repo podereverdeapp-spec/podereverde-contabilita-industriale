@@ -6,12 +6,13 @@ import { useEffect, useMemo, useState } from "react";
 import { C, FONT } from "./style";
 import { caricaDatiReport, analisiSpecie, AREE, AREE_KG, GRUPPI, gruppoDi, it, SOGLIA_SEGNALE } from "./calcoloReportAnalisi";
 import { Intestazione, Sezione, Riquadri, Buoni, Critiche, Segnali, Avvisi, BarreOrdinate, Cascata, COLORI_GRUPPO, SALE, stileTabella as T } from "./ReportAnalisiParti";
+import RigaCostiReport from "./RigaCostiReport"; // versione 423: riga «Costi da ricalcolare» in cima al report
 import StudioBovini from "./StudioBovini"; // versione 296: «Acquistare o far nascere?» in coda al report dei bovini
 
 const ora = () => new Date().toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const coloreArea = a => COLORI_GRUPPO[a] || COLORI_GRUPPO[gruppoDi(a)];
 
-export default function ReportAnalisi({ specie }) {
+export default function ReportAnalisi({ specie, costi }) {
   const [dati, setDati] = useState(null);
   const [anno, setAnno] = useState(null);
   const [caricando, setCaricando] = useState(false);
@@ -52,6 +53,7 @@ export default function ReportAnalisi({ specie }) {
     <div style={{ fontFamily: FONT, color: C.text, maxWidth: 1100 }}>
       <Intestazione titolo={`Report di Analisi · ${N}`} sottotitolo="Cosa va, cosa non va, perché e cosa si può fare. Si ricalcola con i dati inseriti fino a oggi."
         selettore={selettore} aggiorna={carica} calcolatoIl={calcolatoIl} caricando={caricando} />
+      {anno && <div style={{ marginTop: 10 }}><RigaCostiReport costi={costi} guardati={{ tipo: "specie", anno }} /></div>}
       {errore && <div style={{ background: "#F8E1DE", color: "#9B2C20", padding: 10, borderRadius: 8, marginTop: 10 }}>Errore nella lettura dei dati: {errore}</div>}
       {dati && dati.base.avvisiDati.length > 0 && <div style={{ marginTop: 10 }}><Avvisi voci={dati.base.avvisiDati.map(t => ["b-rosso", "● da sistemare", t])} vuoto="" /></div>}
       {!dati && !errore && <p style={{ color: C.muted }}>Calcolo in corso…</p>}
