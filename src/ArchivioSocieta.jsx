@@ -7,6 +7,7 @@
 // D. casi brutti 1–15. Carica e assegna solo chi gestisce i conti (regole bloccate nel database: SQL della versione 415).
 // Versione 418 (02/12/2026): sottocartelle lette dal titolario del database; «➕ Nuova sottocartella», «Correggi il nome», «Togli»
 // (giro approvato alle 16:31, claude/tenente_giro_cartelle_aggiungibili_02_12.md; scelte 1–6). Le 11 di partenza non si rinominano né si tolgono.
+// Versione 416 (03/12/2026): in 06, 02 e 04 la parte «visura camerale» (VisureSoci.jsx): leggi la visura, soci e quote, cariche, storia.
 import React, { useEffect, useMemo, useState } from "react";
 import { md5 } from "./md5";
 import {
@@ -18,6 +19,7 @@ import {
 } from "./archivioSocieta";
 import { schedeBilanci, CASELLE, dataIt, giorniFra } from "./calcoloBilanci";
 import { oggiRoma } from "./dateRoma";
+import VisureSoci from "./VisureSoci";
 
 const S = { fondo: "#E9F1F7", bordo: "#D9E3EC", testo: "#0D1F33", grigio: "#5B6B7C", azione: "#0B655C", verde: "#1E7B4F", verdeChiaro: "#E6F4EC", rosso: "#B3261E", rossoChiaro: "#FCEBEA", giallo: "#FFF8E1" };
 const pulsante = (pieno) => ({ background: pieno ? S.azione : "#fff", color: pieno ? "#fff" : S.azione, border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer" });
@@ -203,6 +205,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
           </div>
           {aperta === "10 FINANZIAMENTI SOCI" && <div style={{ fontSize: 12.5, color: S.grigio, marginBottom: 8 }}>I finanziamenti dei soci si registrano nella pagina «Rapporti con i soci», che legge e scrive in questa cartella (non c'è un secondo registro).{!puoSoci && " La pagina la vedono solo i gestori dei conti."}</div>}
           {aperta === "05 BILANCI" && <Bilanci schede={schede} elenco={tutti.filter(f => f.sottocartella === "05 BILANCI")} documenti={documenti} gestore={gestore} radice={radice} apri={apri} oggi={oggi} onCambiato={async () => { await rileggi(); onCambiato && onCambiato(); }} />}
+          {["06 CAMERA DI COMMERCIO E PARTITA IVA", "02 SOCI E QUOTE", "04 AMMINISTRATORI E PROCURE"].includes(aperta) && <VisureSoci key={aperta} parte={aperta.slice(0, 2)} gestore={gestore} file={perSotto("06 CAMERA DI COMMERCIO E PARTITA IVA")} radice={radice} onCambiato={async () => { await rileggi(); onCambiato && onCambiato(); }} />}
           <Tabella righe={ordina(perSotto(aperta))} />
         </div>
       )}

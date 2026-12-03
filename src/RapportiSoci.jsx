@@ -296,12 +296,12 @@ function SociEQuote({ d, radice, percorsoDi, ricarica, setErrore }) {
   const [modulo, setModulo] = useState(null); const [evento, setEvento] = useState(null);
   return <>
     <div style={scheda}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}><b style={{ color: C.primary }}>Elenco dei soci</b><button style={btn(true)} onClick={() => setModulo({ ...SOCIO_VUOTO })}>Nuovo socio</button></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}><b style={{ color: C.primary }}>Elenco dei soci</b><span style={{ fontSize: 12, color: C.muted }}>Nome, codice fiscale e quota vengono dalla visura camerale (Archivio documenti › 01 SOCIETA' › 06 CAMERA DI COMMERCIO E PARTITA IVA › «Leggi la visura»): qui non si scrivono.</span></div>
       <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
         <thead><tr style={{ background: C.primary, color: "#fff" }}>{["Socio", "Codice fiscale", "Tipo", "Quota", "IBAN", "Da restituire", "Riserva", "Utili da pagare", "Da rimborsare al socio", "Il socio deve alla società", "Visura", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{d.soci.map(s => { const x = s.situazione || {}; return <tr key={s.id} style={{ borderBottom: `1px solid ${C.border}`, opacity: s.attivo ? 1 : 0.5 }}>
           <td style={{ ...td, fontWeight: 700 }}>{s.nome}</td><td style={td}>{s.codice_fiscale}</td><td style={td}>{s.tipo === "societa" ? "società" : "persona fisica"}{s.quota_in_impresa ? " (quota nell'impresa)" : ""}</td>
-          <td style={td}>{s.quota_percentuale ? `${String(s.quota_percentuale).replace(".", ",")}%` : "—"}</td><td style={td}>{s.iban || <span style={{ color: C.yellow }}>manca</span>}</td>
+          <td style={td}>{s.quota_euro != null ? `${euro(s.quota_euro)} · ` : ""}{s.quota_percentuale ? `${String(Number(s.quota_percentuale)).replace(".", ",")}%` : "—"}{!s.attivo && s.non_socio_dal ? <div style={{ color: C.red, fontWeight: 700 }}>non più socio dal {dataIt(s.non_socio_dal)}</div> : null}</td><td style={td}>{s.iban || <span style={{ color: C.yellow }}>manca</span>}</td>
           <td style={{ ...td, textAlign: "right" }}>{euro(x.da_restituire)}</td><td style={{ ...td, textAlign: "right" }}>{euro(x.riserva)}</td>
           <td style={{ ...td, textAlign: "right" }}>{euro(Number(x.utili_deliberati || 0) - Number(x.utili_pagati || 0))}</td><td style={{ ...td, textAlign: "right" }}>{euro(x.da_rimborsare)}</td>
           <td style={{ ...td, textAlign: "right" }}>{euro(Number(x.prestito_da_restituire || 0) + Number(x.ritenuta_anticipata || 0))}</td>
@@ -309,7 +309,7 @@ function SociEQuote({ d, radice, percorsoDi, ricarica, setErrore }) {
           <td style={{ ...td, whiteSpace: "nowrap" }}><button style={{ ...btn(false), height: 26 }} onClick={() => setModulo({ ...SOCIO_VUOTO, ...Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === null ? "" : v])) })}>Modifica</button>{" "}
             <select style={{ ...input, height: 26 }} value="" onChange={e => e.target.value && setEvento({ socio: s, tipo: e.target.value })}><option value="">Registra…</option>
               <option value="rinuncia">Rinuncia al finanziamento</option><option value="uso_riserva">Usa la riserva per coprire una perdita</option><option value="quota_utile">Quota di utile da distribuire</option><option value="fattura_pagata_dal_socio">Fattura pagata dal socio</option></select></td></tr>; })}
-          {!d.soci.length && <tr><td colSpan={12} style={{ ...td, color: C.muted }}>Nessun socio. Si inseriscono dalla visura camerale, con il codice fiscale.</td></tr>}</tbody></table></div>
+          {!d.soci.length && <tr><td colSpan={12} style={{ ...td, color: C.muted }}>Nessun socio. I soci entrano dalla visura camerale: Archivio documenti › 01 SOCIETA' › 06 CAMERA DI COMMERCIO E PARTITA IVA › «Leggi la visura» (dalla più vecchia alla più recente).</td></tr>}</tbody></table></div>
     </div>
     {modulo && <ModuloSocio key={modulo.id || "nuovo"} v0={modulo} d={d} chiudi={() => setModulo(null)} ricarica={ricarica} setErrore={setErrore} />}
     {evento && <ModuloEvento key={evento.socio.id + evento.tipo} {...evento} d={d} radice={radice} chiudi={() => setEvento(null)} ricarica={ricarica} setErrore={setErrore} />}
@@ -336,20 +336,21 @@ function ModuloSocio({ v0, d, chiudi, ricarica, setErrore }) {
     ricarica(`Socio «${v.nome}» salvato.`);
   }
   return <div style={{ ...scheda, border: `2px solid ${C.primary}` }}>
-    <div style={{ fontWeight: 800, color: C.primary, marginBottom: 6 }}>{v.id ? `Modifica: ${v0.nome}` : "Nuovo socio"} — dati della visura camerale</div>
+    <div style={{ fontWeight: 800, color: C.primary, marginBottom: 6 }}>Modifica: {v0.nome}</div>
+    <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 6 }}>Nome, codice fiscale, tipo e quota vengono dalla visura camerale e non si cambiano qui: se sono cambiati, caricare la visura aggiornata. Qui si scrivono IBAN, cliente o fornitore, quota fra i beni dell'impresa e note.</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
-      <label style={L}>Nome o ragione sociale<input style={sel(!String(v.nome).trim())} value={v.nome} onChange={e => c("nome", e.target.value)} /></label>
-      <label style={L}>Codice fiscale<input style={sel(!tipoDaCf)} value={v.codice_fiscale} onChange={e => c("codice_fiscale", e.target.value)} /></label>
-      <label style={L}>Persona fisica o società<select style={sel(!v.tipo || (tipoDaCf && v.tipo !== tipoDaCf))} value={v.tipo} onChange={e => c("tipo", e.target.value)}><option value="">— scegliere —</option><option value="persona_fisica">Persona fisica</option><option value="societa">Società</option></select></label>
+      <label style={L}>Nome o ragione sociale (dalla visura)<input style={sel(false)} value={v.nome} disabled readOnly /></label>
+      <label style={L}>Codice fiscale (dalla visura)<input style={sel(false)} value={v.codice_fiscale} disabled readOnly /></label>
+      <label style={L}>Persona fisica o società (dalla visura)<input style={sel(false)} value={v.tipo === "societa" ? "Società" : "Persona fisica"} disabled readOnly /></label>
       {v.tipo === "societa" && <label style={L}>Partita IVA<input style={sel(false)} value={v.partita_iva} onChange={e => c("partita_iva", e.target.value)} /></label>}
-      <label style={L}>Quota (%)<input style={sel(false)} value={v.quota_percentuale} onChange={e => c("quota_percentuale", e.target.value.replace(",", "."))} /></label>
+      <label style={L}>Quota (dalla visura)<input style={sel(false)} value={v.quota_percentuale ? `${String(Number(v.quota_percentuale)).replace(".", ",")}%` : "—"} disabled readOnly /></label>
       <label style={L}>IBAN del socio<input style={sel(ib && !ibanValido(ib))} value={v.iban} onChange={e => c("iban", e.target.value)} placeholder="si trova sugli estratti conto o lo dà il socio" /></label>
       <label style={L}>È anche cliente<select style={sel(false)} value={v.cliente_id} onChange={e => c("cliente_id", e.target.value)}><option value="">— no —</option>{[...d.clienti].sort((a, b) => String(a.nome).localeCompare(String(b.nome))).map(k => <option key={k.id} value={k.id}>{k.nome}</option>)}</select></label>
       <label style={L}>È anche fornitore (serve per gli interessi a una società)<select style={sel(false)} value={v.fornitore_id} onChange={e => c("fornitore_id", e.target.value)}><option value="">— no —</option>{[...d.fornitori].sort((a, b) => String(a.nome).localeCompare(String(b.nome))).map(k => <option key={k.id} value={k.id}>{k.nome}</option>)}</select></label>
       {v.tipo === "persona_fisica" && <label style={{ ...L, flexDirection: "row", alignItems: "center", gridColumn: "1 / -1" }}><input type="checkbox" checked={!!v.quota_in_impresa} onChange={e => c("quota_in_impresa", e.target.checked)} /> la quota è fra i beni della sua impresa (gli utili si pagano senza ritenuta)</label>}
       {v.quota_in_impresa && <label style={L}>Partita IVA della ditta<input style={sel(!/^\d{11}$/.test(String(v.quota_impresa_piva)))} value={v.quota_impresa_piva} onChange={e => c("quota_impresa_piva", e.target.value)} /></label>}
       {v.quota_in_impresa && <label style={L}>Dichiarazione firmata (documento già archiviato)<select style={sel(!v.quota_impresa_documento)} value={v.quota_impresa_documento} onChange={e => c("quota_impresa_documento", e.target.value)}><option value="">— scegliere —</option>{d.archivio.map(a => <option key={a.file} value={a.file}>{a.percorso}</option>)}</select></label>}
-      {v.id && <label style={{ ...L, flexDirection: "row", alignItems: "center" }}><input type="checkbox" checked={!!v.attivo} onChange={e => c("attivo", e.target.checked)} /> socio attivo</label>}
+      <div style={{ ...L, color: v.attivo ? C.muted : C.red }}>{v.attivo ? "socio secondo l'ultima visura" : `non più socio dal ${v.non_socio_dal ? dataIt(v.non_socio_dal) : "—"} (dalla visura)`}</div>
       <label style={{ ...L, gridColumn: "1 / -1" }}>Note<input style={sel(false)} value={v.note} onChange={e => c("note", e.target.value)} /></label>
     </div>
     {problemi.length > 0 && <div style={{ color: C.red, fontSize: 12.5, marginTop: 6 }}>Manca: {problemi.join("; ")}.</div>}
