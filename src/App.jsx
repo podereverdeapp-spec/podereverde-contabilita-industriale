@@ -106,6 +106,10 @@ import ImportMassivoRiproduttori from "./ImportMassivoRiproduttori";
 import RiepilogoCostoAnimali from "./RiepilogoCostoAnimali";
 import PrezzoPareggio from "./PrezzoPareggio";
 import DocumentoIstruzioni from "./DocumentoIstruzioni";
+import AggiornamentoCosti, { contaDaAggiornare } from "./AggiornamentoCosti"; // versione 424
+import { ISTRUZIONI_AGGIORNAMENTO_COSTI } from "./istruzioniAggiornamentoCosti"; // versione 424
+import { ISTRUZIONI_GRAFICO_COSTI_RICAVI } from "./istruzioniGraficoCostiRicavi"; // versione 424 (21:29)
+import GraficoCostiRicavi from "./GraficoCostiRicavi"; // versione 424 (21:29)
 import ReportBreakEven from "./ReportBreakEven";
 import AlimentiSenzaComposizione from "./AlimentiSenzaComposizione"; // versione 320
 import { contaAlimentiSenzaComposizione } from "./calcoloAlimentiSenzaComposizione";
@@ -155,6 +159,7 @@ import { contaPostaDaAprire } from "./Posta"; // versione 364
 import PostaDueSchede, { statoPec } from "./PostaPec"; // versione 414: Posta con le schede «Mail» e «PEC»
 import Home from "./Home"; // versione 412
 import ArchivioDocumenti from "./ArchivioDocumenti"; // versione 413
+import AnalisiCostiRicavi, { PAGINE_SEZIONE_COSTI } from "./AnalisiCostiRicavi"; // versione 424: cornice della sezione (ordine del 03/12/2026 ore 21:03)
 import ControlloPrezzi from "./ControlloPrezzi"; // versione 420
 import { leggiBilanci } from "./archivioSocieta"; // versione 415
 import { schedeBilanci, righeAvvisiBilanci } from "./calcoloBilanci"; // versione 415
@@ -352,8 +357,19 @@ const MENU = [
     { tipo: "voce", id: "istr-prima-nota", label: "Istruzioni", icon: "📖" }, // versione 357
     { tipo: "voce", id: "prima-nota", label: "Prima nota", icon: "📒" },
   ]},
-  { tipo: "cartella", id: "cart-costi", label: "Analisi Costi", icon: "📊", contenuto: [
+  { tipo: "cartella", id: "cart-costi", label: "Analisi dei costi e dei ricavi", icon: "📊", contenuto: [ // versione 424: nome della sezione (ordine del Dott. Bizzarri del 03/12/2026 ore 20:44)
+    { tipo: "voce", id: "analisi-costi-ricavi", label: "Apri la sezione", icon: "📊" }, /* versione 424: cornice della sezione (giro approvato il 02/12 ore 16:17) */
     { tipo: "voce", id: "istr-costi", label: "Istruzioni Generali", icon: "📖" }, // versione 319 (28/10/2026): riepilogo delle sottocartelle
+    // Versione 424 (ordine del Dott. Bizzarri del 03/12/2026 ore 20:44): «Aggiornamento dei costi», da fare per primo; diventa rossa se i costi non sono aggiornati
+    { tipo: "sottocartella", id: "sub-costi-aggiornamento", label: "Aggiornamento dei costi", icon: "🔄", voci: [
+      { id: "istr-aggiornamento-costi", label: "Istruzioni", icon: "📖" },
+      { id: "aggiornamento-costi", label: "Aggiornamento dei costi", icon: "🔄" },
+    ] },
+    // Versione 424 (ordine del 03/12/2026 ore 21:29): «Grafico Costi e Ricavi»; nel menu perché lo vedano anche gli utenti con la sola cartella (ricontrollo, difetto D2)
+    { tipo: "sottocartella", id: "sub-costi-grafico", label: "Grafico Costi e Ricavi", icon: "📉", voci: [
+      { id: "istr-grafico-costi-ricavi", label: "Istruzioni", icon: "📖" },
+      { id: "grafico-costi-ricavi", label: "Grafico Costi e Ricavi", icon: "📉" },
+    ] },
     // Versione 311 (decisione del Dott. Bizzarri del 27/10/2026 ore 09:10): la cartella è divisa in quattro sottocartelle
     // Versione 308 (richiesta del Dott. Bizzarri del 26/10/2026 ore 19:45): prima del Report Costi le sue istruzioni
     { tipo: "sottocartella", id: "sub-costi-report", label: "Report Costi", icon: "📊", voci: [
@@ -489,24 +505,25 @@ function cartellaDiPagina(pageId) {
 const VOCE_HOME = { tipo: "voce", id: "home", label: "Home", icon: "🏠" };
 
 // Avviso numerico rosso accanto alle voci del menu (es. capi usciti da fatturare)
-function Avviso({ n }) {
+function Avviso({ n, suRosso }) {
   if (!n) return null;
-  return <span title={`${n} da vedere`} style={{ marginLeft: "auto", background: "#C0392B", color: "#fff", borderRadius: 10, padding: "1px 7px", fontSize: 11, fontWeight: 800, lineHeight: "16px" }}>{n}</span>;
+  // versione 424: sopra una voce rossa il numero è bianco con il testo rosso, per vederlo
+  return <span title={`${n} da vedere`} style={{ marginLeft: "auto", background: suRosso ? "#fff" : "#C0392B", color: suRosso ? "#C0392B" : "#fff", borderRadius: 10, padding: "1px 7px", fontSize: 11, fontWeight: 800, lineHeight: "16px" }}>{n}</span>;
 }
 
-function VoceMenuBottone({ v, attiva, onClick, piccola, avviso }) {
+function VoceMenuBottone({ v, attiva, onClick, piccola, avviso, rossa }) {
   return (
     <button
       onClick={onClick}
       style={{
-        background: attiva ? "rgba(255,255,255,0.2)" : "transparent",
+        background: rossa ? (attiva ? "#E0544F" : "#CD3C3A") : attiva ? "rgba(255,255,255,0.2)" : "transparent", // versione 424: rossa = costi da aggiornare
         color: "#fff", border: "none", borderRadius: 8,
         padding: piccola ? "8px 10px" : "10px 12px", fontSize: piccola ? 12.5 : 13, fontWeight: piccola ? 600 : 700, cursor: "pointer",
         textAlign: "left", display: "flex", alignItems: "center", gap: 8, width: "100%",
       }}
     >
       <span>{v.icon}</span> <span>{v.label}</span>
-      <Avviso n={avviso} />
+      <Avviso n={avviso} suRosso={rossa} />
     </button>
   );
 }
@@ -661,7 +678,10 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   useEffect(aggiornaAvvisiBilanci, [tab === "home", tab === "archivio-documenti", accesso]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (gestoreConti && puo("rapporti-soci")) contaAvvisiSoci().then(setAvvisiSoci).catch(() => setAvvisiSoci(0)); else setAvvisiSoci(0); }, [tab, gestoreConti]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (puo("anticipi-fornitori")) contaAnticipiDaGuardare().then(setAnticipiDaGuardare).catch(() => setAnticipiDaGuardare(0)); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
-  const AVVISI = { "cart-archivio-documenti": avvisiBilanci.length, "archivio-documenti": avvisiBilanci.length, "cart-banche": speseDaControllare, "spese-controllo": speseDaControllare, "cart-prezzi-acquisto": descrizioniDaAssegnare, "da-sistemare-prezzi": descrizioniDaAssegnare, "cart-incassi-pagamenti": anticipiDaGuardare + ritenuteDaVersare.length + avvisiSoci, "rapporti-soci": avvisiSoci, "ritenute-acconto": ritenuteDaVersare.length, "anticipi-fornitori": anticipiDaGuardare, "cart-posta": postaDaAprire, "posta": postaDaAprire, "sub-dati-f24": numeroF24, "consulta-f24": numeroF24, "cart-modelli4": modelli4Aperti.totale, "modelli4-chiusure": modelli4Aperti.totale, "cart-animali": verificheAnimali, "verifiche-ovini": verificheAnimali, "cart-alimentaria": senzaComposizione, "alimenti-senza-composizione": senzaComposizione, "cart-fatture": (anomalieAperte || 0) + numeroF24, "sub-dati-controllo": anomalieAperte || 0, "registro-controlli": anomalieAperte || 0, "cart-emissione-fatture": daFatturare + allarmiAttiva, "sub-fatturazione-animali": daFatturare, "fatt-animali-da-fatturare": daFatturare, "fatt-animali-prepara": daFatturare, "sub-controllo-attiva": allarmiAttiva, "controllo-attiva": allarmiAttiva, "cart-accessi-registro": richiesteAccesso, "sub-accessi": richiesteAccesso, "accessi": richiesteAccesso };
+  // Versione 424: quante cose sono da aggiornare nei costi (anni da ricalcolare + Riproduttori); la voce diventa rossa
+  const daAggiornareCosti = puo("aggiornamento-costi") ? contaDaAggiornare(statoDeiCalcoli) : 0;
+  const ROSSE = new Set(daAggiornareCosti ? ["sub-costi-aggiornamento", "aggiornamento-costi"] : []);
+  const AVVISI = { "cart-costi": daAggiornareCosti, "sub-costi-aggiornamento": daAggiornareCosti, "aggiornamento-costi": daAggiornareCosti, "cart-archivio-documenti": avvisiBilanci.length, "archivio-documenti": avvisiBilanci.length, "cart-banche": speseDaControllare, "spese-controllo": speseDaControllare, "cart-prezzi-acquisto": descrizioniDaAssegnare, "da-sistemare-prezzi": descrizioniDaAssegnare, "cart-incassi-pagamenti": anticipiDaGuardare + ritenuteDaVersare.length + avvisiSoci, "rapporti-soci": avvisiSoci, "ritenute-acconto": ritenuteDaVersare.length, "anticipi-fornitori": anticipiDaGuardare, "cart-posta": postaDaAprire, "posta": postaDaAprire, "sub-dati-f24": numeroF24, "consulta-f24": numeroF24, "cart-modelli4": modelli4Aperti.totale, "modelli4-chiusure": modelli4Aperti.totale, "cart-animali": verificheAnimali, "verifiche-ovini": verificheAnimali, "cart-alimentaria": senzaComposizione, "alimenti-senza-composizione": senzaComposizione, "cart-fatture": (anomalieAperte || 0) + numeroF24, "sub-dati-controllo": anomalieAperte || 0, "registro-controlli": anomalieAperte || 0, "cart-emissione-fatture": daFatturare + allarmiAttiva, "sub-fatturazione-animali": daFatturare, "fatt-animali-da-fatturare": daFatturare, "fatt-animali-prepara": daFatturare, "sub-controllo-attiva": allarmiAttiva, "controllo-attiva": allarmiAttiva, "cart-accessi-registro": richiesteAccesso, "sub-accessi": richiesteAccesso, "accessi": richiesteAccesso };
 
   // Versione 373: chi esce dalla pagina «Accessi» con schede non salvate viene avvisato prima (ordine del Dott. Bizzarri delle 21:28)
   const [accessiInSospeso, setAccessiInSospeso] = useState([]);
@@ -692,6 +712,35 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   const [vistaAttive, setVistaAttive] = useState("elenco"); // "elenco" | "nuova"
   const [ricercaSchedaAnimale, setRicercaSchedaAnimale] = useState(null);
 
+  // versione 424 (ordine del 03/12/2026 ore 21:16): ogni pagina della sezione si apre dentro la cornice, anche dal menu a tendina e dalla Home
+  const inSezioneCosti = tab === "analisi-costi-ricavi" || (PAGINE_SEZIONE_COSTI.has(tab) && puo("analisi-costi-ricavi")); // versione 424: chi non ha la sezione (es. Report Ricavi da Emissione Fatture) vede la pagina come prima (ricontrollo, difetto D3)
+  // versione 424: le pagine di oggi aperte dentro la cornice «Analisi dei costi e dei ricavi» (stesse pagine e stessi parametri delle voci del menu)
+  function paginaSezioneCosti(id, naviga) {
+    switch (id) {
+      case "aggiornamento-costi": return <AggiornamentoCosti puoRiproduttori={puo("riproduttori")} onStato={st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); }} />;
+      case "istr-aggiornamento-costi": return <DocumentoIstruzioni doc={ISTRUZIONI_AGGIORNAMENTO_COSTI} />;
+      case "istr-costi": return <DocumentoIstruzioni doc={ISTRUZIONI_GENERALI_ANALISI_COSTI} />;
+      case "istr-grafico-costi-ricavi": return <DocumentoIstruzioni doc={ISTRUZIONI_GRAFICO_COSTI_RICAVI} />;
+      case "grafico-costi-ricavi": return <GraficoCostiRicavi vaiA={naviga} />;
+      case "istr-report-costi": return <DocumentoIstruzioni doc={ISTRUZIONI_REPORT_COSTI} />;
+      case "istr-break-even": return <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />;
+      case "istr-quando-macellare": return <DocumentoIstruzioni doc={ISTRUZIONI_QUANDO_MACELLARE} />;
+      case "istr-cespiti": return <DocumentoIstruzioni doc={ISTRUZIONI_CESPITI} />;
+      case "costi": return <SezioneReportCosti />;
+      case "vendite-per-anno": return <VenditePerAnno />;
+      case "prezzo-pareggio": return <PrezzoPareggio />;
+      case "be-fotografia-dati": return <FotografiaDati onNavigate={naviga} />;
+      case "break-even": return <BreakEven onNavigate={naviga} />;
+      case "be-fotografie": return <FotografieControllo onNavigate={naviga} />;
+      case "be-strutture": return <StruttureNecessarie onNavigate={naviga} />;
+      case "be-nati-comprati": return <NatiOComprati onNavigate={naviga} />;
+      case "be-anomalie": return <AnomalieInterventi onNavigate={naviga} />;
+      case "grafico-macellazioni": return <QuandoMacellare />;
+      case "cespiti": return <SezioneCespiti />;
+      default: return null;
+    }
+  }
+
   function vaiAllaSchedaAnimale(termine) {
     setRicercaSchedaAnimale(termine);
     vaiA("scheda");
@@ -702,7 +751,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 423</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 424</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -734,13 +783,13 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
                       <button
                         onClick={() => toggleCartella(c.id)}
                         style={{
-                          background: "transparent", color: "#fff", border: "none", borderRadius: 8,
+                          background: ROSSE.has(c.id) ? "#CD3C3A" : "transparent", color: "#fff", border: "none", borderRadius: 8, /* versione 424: rossa = costi da aggiornare */
                           padding: "8px 10px", fontSize: 12.5, fontWeight: 700, cursor: "pointer",
                           textAlign: "left", display: "flex", alignItems: "center", gap: 8, width: "100%", opacity: 0.9,
                         }}
                       >
                         <span>{cartelleAperte.has(c.id) ? "📂" : "📁"}</span> <span>{c.label}</span>
-                        <Avviso n={AVVISI[c.id]} />
+                        <Avviso n={AVVISI[c.id]} suRosso={ROSSE.has(c.id)} />
                         <span style={{ marginLeft: AVVISI[c.id] ? 6 : "auto", fontSize: 10, opacity: 0.7 }}>{cartelleAperte.has(c.id) ? "▾" : "▸"}</span>
                       </button>
                       {cartelleAperte.has(c.id) && (
@@ -771,7 +820,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
                               )}
                             </div>
                           ) : (
-                            <VoceMenuBottone key={v.id} v={v} attiva={tab === v.id} onClick={() => vaiA(v.id)} piccola avviso={AVVISI[v.id]} />
+                            <VoceMenuBottone key={v.id} v={v} attiva={tab === v.id} onClick={() => vaiA(v.id)} piccola avviso={AVVISI[v.id]} rossa={ROSSE.has(v.id)} />
                           ))}
                           {c.voci.length === 0 && (
                             <div style={{ color: "#fff", opacity: 0.6, fontSize: 11.5, padding: "6px 10px", fontStyle: "italic" }}>Pagine in preparazione</div>
@@ -796,7 +845,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {/* versione 412: nella Home le strisce non si ripetono, gli stessi avvisi sono nel riquadro «Avvisi operativi» */}
         {/* versione 415: niente strisce anche nell'Archivio (decisione del 01/12 ore 15:58) e nella Posta (decisione del 02/12 ore 13:16 e 13:26) */}
         {/* versione 420: niente strisce anche nel Controllo prezzi (giro approvato il 03/12 alle 12:31) */}
-        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && <>
+        {/* versione 424: niente strisce anche nella sezione «Analisi dei costi e dei ricavi» (decisione del 02/12 ore 16:38, «A») */}
+        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && !inSezioneCosti && <>
         {vedeF24 && <StrisciaAvvisiF24 avvisi={avvisiF24} vaiA={vaiA} utente={utente} puoCaricare={puo("f24-arrivati")} puoConsultare={puo("consulta-f24")} />}
         {ritenuteDaVersare.length > 0 && tab !== "ritenute-acconto" && puo("ritenute-acconto") && (
           <div onClick={() => vaiA("ritenute-acconto")}
@@ -875,11 +925,11 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
             ⚠️ Non riesco a leggere gli allarmi dei Modelli 4 ({modelli4Aperti.errore}): aprire «Modelli 4 → Modelli 4: chiusi e non chiusi».
           </div>
         )}
-        {avvisoCalcoli && tab !== "costi" && !PAGINE_REPORT_ANALISI.includes(tab) && puo("costi") && ( /* versione 423: non nelle pagine dei Report di analisi (decisione del 03/12/2026 ore 12:19, «A») */
-          <div onClick={() => vaiA("costi")}
+        {avvisoCalcoli && tab !== "costi" && tab !== "aggiornamento-costi" && tab !== "grafico-costi-ricavi" && !PAGINE_REPORT_ANALISI.includes(tab) && puo("costi") && ( /* versione 423: non nelle pagine dei Report di analisi (decisione del 03/12/2026 ore 12:19, «A») */
+          <div onClick={() => vaiA(puo("aggiornamento-costi") ? "aggiornamento-costi" : "costi")} /* versione 424 */
             style={{ background: "#FFF1DC", borderBottom: "2px solid #D4880F", color: "#7A4A00", padding: "9px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             🔄 {avvisoCalcoli}
-            <span style={{ textDecoration: "underline", fontWeight: 800 }}>Vai al Report Costi →</span>
+            <span style={{ textDecoration: "underline", fontWeight: 800 }}>{puo("aggiornamento-costi") ? "Aggiorna i costi →" : "Vai al Report Costi →"}</span>
           </div>
         )}
         {anomalieAperte === null && !controlloInCorso && puo("registro-controlli") && (
@@ -909,9 +959,10 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="423" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="424" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
+        {inSezioneCosti && <AnalisiCostiRicavi paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} daAggiornare={daAggiornareCosti} pagina={paginaSezioneCosti} sezioni={menuVisibile.filter(m => m.id !== "cart-costi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
         {tab === "passive" && <FatturePassive />}
@@ -939,20 +990,20 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "fornitori" && <Fornitori />}
         {tab === "clienti" && <Clienti />}
         {tab === "acquisto" && <ReportAcquistoAnimali />}
-        {tab === "cespiti" && <SezioneCespiti />}
-        {tab === "istr-cespiti" && <DocumentoIstruzioni doc={ISTRUZIONI_CESPITI} />}
+        {tab === "cespiti" && !inSezioneCosti && <SezioneCespiti />}
+        {tab === "istr-cespiti" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_CESPITI} />}
         {tab === "uba" && <ReportUba onVediScheda={vaiAllaSchedaAnimale} />}
-        {tab === "istr-report-costi" && <DocumentoIstruzioni doc={ISTRUZIONI_REPORT_COSTI} />}
-        {tab === "costi" && <SezioneReportCosti />}
-        {tab === "istr-quando-macellare" && <DocumentoIstruzioni doc={ISTRUZIONI_QUANDO_MACELLARE} />}
-        {tab === "grafico-macellazioni" && <QuandoMacellare />}
-        {tab === "prezzo-pareggio" && <PrezzoPareggio />}
-        {tab === "break-even" && <BreakEven onNavigate={vaiA} />}
-        {tab === "be-fotografia-dati" && <FotografiaDati onNavigate={vaiA} />}
-        {tab === "be-strutture" && <StruttureNecessarie onNavigate={vaiA} />}
-        {tab === "be-nati-comprati" && <NatiOComprati onNavigate={vaiA} />}
-        {tab === "be-anomalie" && <AnomalieInterventi onNavigate={vaiA} />}
-        {tab === "be-fotografie" && <FotografieControllo onNavigate={vaiA} />}
+        {tab === "istr-report-costi" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_REPORT_COSTI} />}
+        {tab === "costi" && !inSezioneCosti && <SezioneReportCosti />}
+        {tab === "istr-quando-macellare" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_QUANDO_MACELLARE} />}
+        {tab === "grafico-macellazioni" && !inSezioneCosti && <QuandoMacellare />}
+        {tab === "prezzo-pareggio" && !inSezioneCosti && <PrezzoPareggio />}
+        {tab === "break-even" && !inSezioneCosti && <BreakEven onNavigate={vaiA} />}
+        {tab === "be-fotografia-dati" && !inSezioneCosti && <FotografiaDati onNavigate={vaiA} />}
+        {tab === "be-strutture" && !inSezioneCosti && <StruttureNecessarie onNavigate={vaiA} />}
+        {tab === "be-nati-comprati" && !inSezioneCosti && <NatiOComprati onNavigate={vaiA} />}
+        {tab === "be-anomalie" && !inSezioneCosti && <AnomalieInterventi onNavigate={vaiA} />}
+        {tab === "be-fotografie" && !inSezioneCosti && <FotografieControllo onNavigate={vaiA} />}
         {tab === "muratella-costi" && <ContabilitaMuratella />}
         {tab === "scheda" && <SchedaAnimale ricercaIniziale={ricercaSchedaAnimale} onRicercaConsumata={() => setRicercaSchedaAnimale(null)} />}
         {tab === "riproduttori" && <ReportRiproduttori />}
@@ -989,7 +1040,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "controllo-attiva" && <ControlloFatturazioneAttiva onNavigate={vaiA} vediCarico={puo("lettura-aruba")} />}
         {tab === "elenco-attive" && <ElencoFattureAttive />}
         {tab === "numero-progressivo" && <NumeroProgressivo />}
-        {tab === "vendite-per-anno" && <VenditePerAnno />}
+        {tab === "vendite-per-anno" && !inSezioneCosti && <VenditePerAnno />}
         {tab === "prompt-cedolini" && <PromptCedolini />}
         {tab === "f24-arrivati" && <F24Arrivati utente={utente} accesso={accesso} />}
         {tab === "consulta-f24" && <ConsultaF24 utente={utente} vaiA={vaiA} />}
@@ -1016,8 +1067,11 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-ricerca" && <DocumentoIstruzioni doc={ISTRUZIONI_RICERCA_ANAGRAFICHE} />}
         {tab === "istr-prezzi-acquisto" && <IstruzioniPrezziAcquisto />}
         {tab === "istr-animali" && <IstruzioniAnimali />}
-        {tab === "istr-costi" && <DocumentoIstruzioni doc={ISTRUZIONI_GENERALI_ANALISI_COSTI} />}
-        {tab === "istr-break-even" && <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />}
+        {tab === "istr-costi" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_GENERALI_ANALISI_COSTI} />}
+        {/* Versione 424: Aggiornamento dei costi e le sue istruzioni */}
+        {tab === "aggiornamento-costi" && !inSezioneCosti && <AggiornamentoCosti puoRiproduttori={puo("riproduttori")} onStato={st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); }} />}
+        {tab === "istr-aggiornamento-costi" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_AGGIORNAMENTO_COSTI} />}
+        {tab === "istr-break-even" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />}
         {tab === "istr-report-analisi" && <IstruzioniReportAnalisi />}
         {tab === "glossario-report" && <GlossarioReport />}
         {tab === "analisi-suini" && <ReportAnalisi key="suino" specie="suino" costi={costiPerReport} />}

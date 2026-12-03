@@ -9,7 +9,7 @@ import { righeAvvisi, pallini } from "./calcoloHome";
 // i nove pulsanti, nell'ordine approvato (25/11 16:17) più il nono deciso il 30/11 alle 13:39 (altra chat) e il 01/12 alle 14:02
 const FUNZIONI = [
   { chiave: "chi-sono", icona: "persona", righe: ["Chi sono.", "Cosa faccio."] },
-  { chiave: "costi", icona: "monete", righe: ["Analisi dei costi", "e dei ricavi"] },
+  { chiave: "costi", icona: "monete", righe: ["Analisi dei costi", "e dei ricavi"], pagina: "analisi-costi-ricavi" }, // versione 424: collegato alla pagina a pulsanti della sezione (scelta «A» del Dott. Bizzarri del 03/12/2026 ore 22:03)
   { chiave: "posta", icona: "busta", righe: ["Posta"], pagina: "posta" }, // versione 414: collegato (Posta con Mail e PEC)
   { chiave: "report", icona: "barre", righe: ["Report di", "analisi"] },
   { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"], pagina: "controllo-prezzi" }, // versione 420: collegato (decisioni del 03/12/2026)

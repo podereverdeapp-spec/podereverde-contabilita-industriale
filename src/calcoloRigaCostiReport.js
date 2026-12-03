@@ -12,7 +12,7 @@ export function rigaCostiReport(stato, errore, guardati, puoCosti) {
   if (errore) {
     return { chiave: "costi-report", stato: "Da verificare", icona: "monete", titolo: "Stato dei costi non leggibile",
       dettaglio: puoCosti ? "i numeri potrebbero non essere aggiornati" : "i numeri potrebbero non essere aggiornati · Avvisare l'amministrazione",
-      tasto: puoCosti ? "Apri il Report Costi" : "", pagina: puoCosti ? "costi" : null };
+      tasto: puoCosti ? "Aggiorna i costi" : "", pagina: puoCosti ? "aggiornamento-costi" : null }; // versione 424: porta ad «Aggiornamento dei costi» (scelta «A» del 03/12 ore 22:03)
   }
   if (!stato || !guardati) return null;
   const elenco = (stato.anni || []).filter(daRifare).map(a => a.anno).sort((x, y) => x - y);
@@ -48,5 +48,5 @@ export function rigaCostiReport(stato, errore, guardati, puoCosti) {
   }
   return { chiave: "costi-report", stato: "Da aggiornare", icona: "monete", titolo: "Costi da ricalcolare",
     dettaglio: puoCosti ? `⚠ ${frase} ${altri}` : `⚠ I numeri di questo report non sono aggiornati · Avvisare l'amministrazione. ${altri}`,
-    tasto: puoCosti ? "Apri il Report Costi" : "", pagina: puoCosti ? "costi" : null };
+    tasto: puoCosti ? "Aggiorna i costi" : "", pagina: puoCosti ? "aggiornamento-costi" : null }; // versione 424: porta ad «Aggiornamento dei costi» (scelta «A» del 03/12 ore 22:03)
 }

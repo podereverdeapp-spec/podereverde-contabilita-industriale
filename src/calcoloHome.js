@@ -46,9 +46,9 @@ export function righeAvvisi(d) {
   }
 
   // 2. costi da ricalcolare (versione 236)
-  if (d.avvisoCalcoli && puo("costi")) aggiungi({ chiave: "costi", stato: "Da aggiornare", icona: "monete", titolo: "Costi da ricalcolare", dettaglio: dettaglioCalcoli(d.statoCalcoli) || d.avvisoCalcoli, aiuto: d.avvisoCalcoli, tasto: "Aggiorna i costi", pagina: "costi" });
+  if (d.avvisoCalcoli && puo("costi")) aggiungi({ chiave: "costi", stato: "Da aggiornare", icona: "monete", titolo: "Costi da ricalcolare", dettaglio: dettaglioCalcoli(d.statoCalcoli) || d.avvisoCalcoli, aiuto: d.avvisoCalcoli, tasto: "Aggiorna i costi", pagina: puo("aggiornamento-costi") ? "aggiornamento-costi" : "costi" }); // versione 424: porta ad «Aggiornamento dei costi» (scelta «A» del 03/12 ore 22:03)
   // versione 423 (decisione del 03/12/2026 ore 12:43, «A»): se la lettura dello stato dei costi non riesce, al posto del silenzio una riga «Da verificare»
-  else if (d.erroreStatoCalcoli && puo("costi")) aggiungi({ chiave: "costi-non-leggibile", stato: "Da verificare", icona: "monete", titolo: "Stato dei costi non leggibile", dettaglio: "i costi potrebbero essere da ricalcolare: aprire il Report Costi", tasto: "Apri il Report Costi", pagina: "costi" });
+  else if (d.erroreStatoCalcoli && puo("costi")) aggiungi({ chiave: "costi-non-leggibile", stato: "Da verificare", icona: "monete", titolo: "Stato dei costi non leggibile", dettaglio: puo("aggiornamento-costi") ? "i costi potrebbero essere da ricalcolare: aprire «Aggiornamento dei costi»" : "i costi potrebbero essere da ricalcolare: aprire il Report Costi", tasto: puo("aggiornamento-costi") ? "Aggiorna i costi" : "Apri il Report Costi", pagina: puo("aggiornamento-costi") ? "aggiornamento-costi" : "costi" }); // versione 424
 
   // 3. F24 (versione 363): stesse regole della striscia in alto
   const f = d.avvisiF24;

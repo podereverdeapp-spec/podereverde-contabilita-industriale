@@ -23,7 +23,7 @@ export const PARTI = [
   { id: "cart-banche", label: "Banche, carte e cassa" }, // versione 352
   { id: "cart-prima-nota", label: "Prima nota" }, // versione 354
   { id: "cart-incassi-pagamenti", label: "Gestione incassi e pagamenti" }, // versione 357
-  { id: "cart-costi", label: "Analisi Costi" },
+  { id: "cart-costi", label: "Analisi dei costi e dei ricavi" }, // versione 424: nome della sezione
   { id: "cart-alimentaria", label: "Alimentaria" },
   { id: "cart-animali", label: "Animali" },
   { id: "cart-modelli4", label: "Modelli 4" },
