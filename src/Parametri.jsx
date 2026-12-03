@@ -101,7 +101,8 @@ export default function Parametri() {
 
 // Versione 409 (decisioni del 26/11/2026 ore 10:23, 11:09, 10:34, 12:07): regole di pulizia dei nomi prima del confronto dei prezzi.
 // Il testo delle regole è nel programma; qui si vede quali sono accese. Le accende e le spegne solo il Dott. Bizzarri (bloccato nel database).
-function RegolePulizia() {
+// versione 420: esportata per la voce «Parametri della ricerca» della sezione Controllo prezzi (ControlloPrezzi.jsx)
+export function RegolePulizia() {
   const [righe, setRighe] = useState(null);
   const [errore, setErrore] = useState(null);
   const [dottore, setDottore] = useState(false);

@@ -153,6 +153,7 @@ import { contaPostaDaAprire } from "./Posta"; // versione 364
 import PostaDueSchede, { statoPec } from "./PostaPec"; // versione 414: Posta con le schede «Mail» e «PEC»
 import Home from "./Home"; // versione 412
 import ArchivioDocumenti from "./ArchivioDocumenti"; // versione 413
+import ControlloPrezzi from "./ControlloPrezzi"; // versione 420
 import { leggiBilanci } from "./archivioSocieta"; // versione 415
 import { schedeBilanci, righeAvvisiBilanci } from "./calcoloBilanci"; // versione 415
 import { oggiRoma } from "./dateRoma"; // versione 415
@@ -196,6 +197,7 @@ const MENU = [
     { tipo: "voce", id: "variazione-prezzi", label: "Attenzione Variazione Prezzi", icon: "⚠️" },
     { tipo: "voce", id: "articoliprezzi", label: "Articoli & Prezzi", icon: "🏷️" },
     { tipo: "voce", id: "famiglie-prodotto", label: "Famiglie di Prodotto", icon: "🗂️" },
+    { tipo: "voce", id: "controllo-prezzi", label: "Controllo prezzi", icon: "💶" }, // versione 420: la sezione in grafica Secretary (decisioni del 03/12/2026); in fondo per non cambiare la pagina di apertura
   ]},
   // Versione 261 (decisione del Dott. Bizzarri del 21/10/2026): «Carica Fatture» diventa «Carica Dati
   // Contabilità»; in cima le tre istruzioni, poi le pagine in quattro gruppi nell'ordine del lavoro.
@@ -614,7 +616,9 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // Versione 376: descrizioni nuove delle fatture d'acquisto non ancora assegnate a un prodotto (prezzo non controllato);
   // si ricontano all'apertura del programma e quando si entra o si esce da «Famiglie di Prodotto»
   const [descrizioniDaAssegnare, setDescrizioniDaAssegnare] = useState(0);
-  useEffect(() => { let attivo = true; if (puo("famiglie-prodotto") || puo("da-sistemare-prezzi")) Promise.all([contaDescrizioniDaAssegnare(), accesso.admin ? contaDecisioniDaLeggere() : 0]).then(([n, l]) => { if (attivo) setDescrizioniDaAssegnare(n + l); }).catch(() => { if (attivo) setDescrizioniDaAssegnare(0); }); return () => { attivo = false; }; }, [tab === "famiglie-prodotto", tab === "da-sistemare-prezzi"]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [vocePrezzi, setVocePrezzi] = useState(""); // versione 420: voce aperta dentro Controllo prezzi, per ricontare «Da sistemare»
+  // versione 420: il numero «da sistemare» si ricalcola anche entrando nella sezione Controllo prezzi
+  useEffect(() => { let attivo = true; if (puo("famiglie-prodotto") || puo("da-sistemare-prezzi") || puo("controllo-prezzi")) Promise.all([contaDescrizioniDaAssegnare(), accesso.admin ? contaDecisioniDaLeggere() : 0]).then(([n, l]) => { if (attivo) setDescrizioniDaAssegnare(n + l); }).catch(() => { if (attivo) setDescrizioniDaAssegnare(0); }); return () => { attivo = false; }; }, [tab === "famiglie-prodotto", tab === "da-sistemare-prezzi", tab === "controllo-prezzi", vocePrezzi]); // eslint-disable-line react-hooks/exhaustive-deps
   // Versione 390: ritenute d'acconto da versare (scadute, entro 7 giorni, o F24 con un importo diverso)
   const [ritenuteDaVersare, setRitenuteDaVersare] = useState([]);
   useEffect(() => { if (puo("ritenute-acconto")) contaRitenuteDaVersare().then(setRitenuteDaVersare).catch(() => setRitenuteDaVersare([])); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -665,7 +669,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 416</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 420</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -758,7 +762,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         )}
         {/* versione 412: nella Home le strisce non si ripetono, gli stessi avvisi sono nel riquadro «Avvisi operativi» */}
         {/* versione 415: niente strisce anche nell'Archivio (decisione del 01/12 ore 15:58) e nella Posta (decisione del 02/12 ore 13:16 e 13:26) */}
-        {!["home", "archivio-documenti", "posta"].includes(tab) && <>
+        {/* versione 420: niente strisce anche nel Controllo prezzi (giro approvato il 03/12 alle 12:31) */}
+        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && <>
         {vedeF24 && <StrisciaAvvisiF24 avvisi={avvisiF24} vaiA={vaiA} utente={utente} puoCaricare={puo("f24-arrivati")} puoConsultare={puo("consulta-f24")} />}
         {ritenuteDaVersare.length > 0 && tab !== "ritenute-acconto" && puo("ritenute-acconto") && (
           <div onClick={() => vaiA("ritenute-acconto")}
@@ -834,8 +839,9 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="415" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="420" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
+        {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
         {tab === "passive" && <FatturePassive />}

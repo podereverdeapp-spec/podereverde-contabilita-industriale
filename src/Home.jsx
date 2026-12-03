@@ -12,7 +12,7 @@ const FUNZIONI = [
   { chiave: "costi", icona: "monete", righe: ["Analisi dei costi", "e dei ricavi"] },
   { chiave: "posta", icona: "busta", righe: ["Posta"], pagina: "posta" }, // versione 414: collegato (Posta con Mail e PEC)
   { chiave: "report", icona: "barre", righe: ["Report di", "analisi"] },
-  { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"] },
+  { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"], pagina: "controllo-prezzi" }, // versione 420: collegato (decisioni del 03/12/2026)
   { chiave: "contabilita", icona: "calendario", righe: ["Gestione", "contabilità"] },
   { chiave: "aziendale", icona: "palazzo", righe: ["Gestione", "aziendale"] },
   { chiave: "accessi", icona: "scudo", righe: ["Accessi e"], piccola: "registro modifiche" },
