@@ -8,9 +8,13 @@
 // Stile tutto dentro questo file: non dipende dal foglio di stile della versione 412.
 // Versione 415 (Tenente, 02/12/2026): la classe 01 SOCIETA' è operativa (ArchivioSocieta.jsx; giro approvato il 01/12 alle 18:10);
 // in fondo il riquadro «Avvisi operativi» come nella Home (decisione delle 15:58), al posto delle strisce in alto (tolte in App.jsx).
-import React, { useState } from "react";
+// Versione 418 (Tenente, 02/12/2026): le classi si leggono dal database (ci_archivio_titolario); «➕ Nuova classe» per chi ha
+// «Può cambiare il titolario» (scelte 1–6 del 02/12, giro approvato alle 16:31). Le classi nuove nascono spente (scelta 4 C):
+// PROMEMORIA della seconda versione (pagina di caricamento comune) scritto accanto a ogni classe spenta creata con la 418.
+import React, { useEffect, useMemo, useState } from "react";
 import ArchivioSocieta from "./ArchivioSocieta";
 import { RigaAvviso, ALTEZZA_RIGA } from "./Home";
+import { leggiTitolario, classiDi, puoCambiareTitolario, creaClasse, rinominaNelDatabase, togliNelDatabase, nomeCartellaPulito, prossimoNumero, cartellaSimile, browserAdatto, creaNelCloud, vuotaNelCloud, rinominaNelCloud, togliDalCloud } from "./archivioSocieta";
 
 const S = {
   fondo: "#E9F1F7", bordo: "#D9E3EC", testo: "#0D1F33", grigio: "#5B6B7C",
@@ -38,12 +42,22 @@ export const CLASSI = [
   { n: "12", nome: "CONTRATTI CON CLIENTI E FORNITORI", cosa: "Contratti di fornitura e di servizio, accordi commerciali (non le fatture).", icona: "✍️" },
   { n: "13", nome: "STUDI, NORMATIVA E DOCUMENTI TECNICI INTERNI", cosa: "Analisi economiche, quaderni aziendali, razioni, concimazioni, normativa raccolta.", icona: "📚" },
 ];
-const ATTIVE = new Set(["01", "02"]);
+const ATTIVE = new Set(["01", "02"]);   // titolario di partenza; dalla 418 vale la colonna «attiva» del database
+const ICONE = Object.fromEntries(CLASSI.map(c => [c.n, c.icona]));
+const PROMEMORIA = "Classe creata: si può consultare la cartella, ma il caricamento dei documenti arriverà con la versione della pagina comune di caricamento.";
+const NOME_RADICE = "00.ARCHIVIO DOCUMENTI AZIENDALI";
+// la cartella «00.ARCHIVIO DOCUMENTI AZIENDALI» scelta sul computer (serve solo per creare, correggere o togliere una classe nel cloud)
+async function scegliRadiceArchivio() {
+  if (!browserAdatto()) throw new Error("questo browser non sa aprire le cartelle del computer: usare Chrome o Edge sul computer");
+  const h = await window.showDirectoryPicker({ mode: "readwrite" });
+  if (String(h.name || "").trim().toUpperCase() !== NOME_RADICE) throw new Error(`hai scelto «${h.name}»: va scelta la cartella «${NOME_RADICE}» (un clic su di lei, senza entrarci, poi «Seleziona cartella»). Non ho toccato niente.`);
+  return h;
+}
 
 const PER_CAPIRE = [
   { id: "istruzioni", titolo: "Istruzioni generali", icona: "📖", testo: [
     "Qui si conservano e si consultano i documenti che provano un diritto, un obbligo o un fatto di Podere Verde: atti, contratti, verbali, certificati, comunicazioni degli enti.",
-    "I documenti sono divisi in 14 classi (il titolario). Si apre una classe e si vedono le sue cartelle.",
+    "I documenti sono divisi in classi (il titolario: 14 di partenza, se ne aggiungono con «➕ Nuova classe»). Si apre una classe e si vedono le sue cartelle.",
     "«Ricerca intelligente» e «Carica un documento» si costruiscono alla fine, quando tutte le classi saranno pronte.",
     "La classe 01 SOCIETA' è operativa: si consultano e si aprono i documenti, chi gestisce i conti li aggiunge. La classe 02 mostra le sue cartelle; le altre sono da costruire.",
   ]},
@@ -98,6 +112,65 @@ const griglia = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minma
 // versione 415: dalla Home (riga «Bilanci») si arriva con la sottocartella da aprire
 function daAprire() { try { const v = sessionStorage.getItem("archivio-apri"); sessionStorage.removeItem("archivio-apri"); return v || null; } catch { return null; } }
 
+// versione 418: «➕ Nuova classe», «Crea nel cloud», «Correggi il nome», «Togli» (solo chi ha «Può cambiare il titolario»; regole nel database)
+function FinestraClasse({ stato, setStato, classi, tutte, onFatto }) {
+  const s = stato; const set = x => setStato(v => ({ ...v, ...x }));
+  const pulito = nomeCartellaPulito(s.nome);
+  const numero = s.tipo === "nuova" ? String(Math.max(-1, ...tutte.map(r => r.numero)) + 1).padStart(2, "0") : s.riga && s.riga.n;
+  const anteprima = pulito.nome ? `${numero} ${pulito.nome}` : "";
+  const simile = (s.tipo === "nuova" || s.tipo === "rinomina") && pulito.nome ? cartellaSimile(pulito.nome, classi.filter(c => !s.riga || c.n !== s.riga.n).map(c => ({ nome: c.nome, nome_cartella: `${c.n} ${c.nome}` }))) : null;
+  async function esegui() {
+    set({ messaggio: "" });
+    try {
+      if (s.tipo === "nuova") {
+        if (pulito.errore) return set({ messaggio: pulito.errore });
+        if (!String(s.cosa || "").trim()) return set({ messaggio: "Scrivere che cosa contiene la classe." });
+        if (simile && !s.conferma) return set({ messaggio: `C'è già «${simile}», che sembra la stessa cosa. Se è proprio un'altra classe, spunta la casella e premi di nuovo.` });
+        set({ inCorso: true });
+        const r = await creaClasse(pulito.nome, s.cosa);
+        return onFatto(`Classe «${r.nome_cartella}» creata, spenta. Per crearla anche nel cloud: «Crea nel cloud» accanto al suo nome. ${PROMEMORIA}`);
+      }
+      const nomeVecchio = `${s.riga.n} ${s.riga.nome}`;
+      set({ inCorso: true });
+      const radice = await scegliRadiceArchivio();
+      if (s.tipo === "cloud") { await creaNelCloud(radice, nomeVecchio); return onFatto(`Cartella «${nomeVecchio}» presente nel cloud.`); }
+      const vuota = await vuotaNelCloud(radice, nomeVecchio);
+      if (s.tipo === "togli") {
+        if (!vuota) throw new Error("nel cloud la cartella contiene file: non si toglie");
+        await togliNelDatabase(s.riga.id, vuota);
+        try { await togliDalCloud(radice, nomeVecchio); } catch (e) { return onFatto(`⚠️ Tolta dal programma; nel cloud è rimasta (${e.message}).`); }
+        return onFatto(`Classe «${nomeVecchio}» tolta. Il numero ${s.riga.n} non si riusa.`);
+      }
+      if (pulito.errore) throw new Error(pulito.errore);
+      if (simile && !s.conferma) { set({ inCorso: false }); return set({ messaggio: `C'è già «${simile}». Se è proprio un'altra classe, spunta la casella e premi di nuovo.` }); }
+      const c = await rinominaNelCloud(radice, nomeVecchio, anteprima);
+      try { await rinominaNelDatabase(s.riga.id, pulito.nome, vuota); }
+      catch (e) { if (c.esito === "rinominata") { try { await rinominaNelCloud(radice, anteprima, nomeVecchio); } catch (e2) { throw new Error(`${e.message}. ATTENZIONE: nel cloud la cartella è rimasta «${anteprima}» (${e2.message})`); } } throw e; }
+      return onFatto(c.esito === "manca nel cloud" ? `⚠️ Nome corretto nel programma: «${nomeVecchio}» → «${anteprima}»; nel cloud la cartella non c'era: si crea con «Crea nel cloud».` : `Nome corretto: «${nomeVecchio}» → «${anteprima}», nel programma e nel cloud.`);
+    } catch (e) { if (e?.name === "AbortError") return set({ inCorso: false }); set({ inCorso: false, messaggio: e.message }); }
+  }
+  const campo = { width: "100%", padding: "7px 9px", border: `1px solid ${S.bordo}`, borderRadius: 7, fontSize: 13, boxSizing: "border-box" };
+  const titolo = { nuova: "➕ Nuova classe", cloud: `Crea nel cloud «${s.riga?.n} ${s.riga?.nome}»`, rinomina: `✏️ Correggi il nome di «${s.riga?.n} ${s.riga?.nome}»`, togli: `🗑 Togli «${s.riga?.n} ${s.riga?.nome}»` }[s.tipo];
+  return (
+    <div role="dialog" aria-label={titolo} style={{ position: "fixed", inset: 0, background: "rgba(13,31,51,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => !s.inCorso && setStato(null)}>
+      <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: "min(600px, 96vw)", padding: 16, display: "grid", gap: 10, fontSize: 13 }}>
+        <b style={{ fontSize: 14 }}>{titolo}</b>
+        {(s.tipo === "nuova" || s.tipo === "rinomina") && <label>Nome (solo il nome: il numero lo dà il programma)<input aria-label="Nome della classe" style={campo} value={s.nome} onChange={e => set({ nome: e.target.value, conferma: false, messaggio: "" })} /></label>}
+        {s.tipo === "nuova" && <label>Che cosa contiene<input aria-label="Che cosa contiene" style={campo} value={s.cosa} onChange={e => set({ cosa: e.target.value })} /></label>}
+        {(s.tipo === "nuova" || s.tipo === "rinomina") && <div>Si chiamerà: <b>{anteprima || "—"}</b></div>}
+        {s.tipo === "nuova" && <div style={{ fontSize: 12, color: S.grigio }}>{PROMEMORIA}</div>}
+        {s.tipo !== "nuova" && <div style={{ fontSize: 12, color: S.grigio }}>Il programma chiede di scegliere la cartella «{NOME_RADICE}» per lavorare nel cloud. Si toglie solo se è vuota; il numero non si riusa.</div>}
+        {simile && <label style={{ background: "#FFF8E1", padding: 8, borderRadius: 8 }}><input type="checkbox" checked={!!s.conferma} onChange={e => set({ conferma: e.target.checked })} /> C'è già «{simile}»: confermo che è un'altra classe</label>}
+        {s.messaggio && <div role="alert" style={{ background: "#FCEBEA", border: "1px solid #B3261E", color: "#B3261E", borderRadius: 8, padding: "8px 10px" }}>{s.messaggio}</div>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button disabled={s.inCorso} onClick={() => setStato(null)} style={{ background: "#fff", color: S.azione, border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "6px 12px", fontWeight: 700, cursor: "pointer" }}>Annulla</button>
+          <button disabled={s.inCorso} onClick={esegui} style={{ background: S.azione, color: "#fff", border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "6px 12px", fontWeight: 700, cursor: "pointer" }}>{s.inCorso ? "In corso…" : { nuova: "Crea", cloud: "Scegli la cartella e crea", rinomina: "Correggi", togli: "Togli" }[s.tipo]}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore = false, puoSoci = false, avvisi = [], onCambiato }) {
   const [avviso, setAvviso] = useState("");
   const [aperto, setAperto] = useState(null);        // pannello «Per capire»
@@ -105,11 +178,23 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore 
   const [classe, setClasse] = useState(() => (sottoDaAprire ? CLASSI.find(c => c.n === "01") : null)); // classe aperta
   const [giro, setGiro] = useState(0);              // per riaprire la classe 01 su una sottocartella
   const [menuSezioni, setMenuSezioni] = useState(false);
+  // versione 418: classi dal database (se non si leggono: quelle di partenza scritte qui)
+  const [titolario, setTitolario] = useState(null);
+  const [puoTitolario, setPuoTitolario] = useState(false);
+  const [classeMod, setClasseMod] = useState(null);
+  async function rileggiTitolario() { try { setTitolario(await leggiTitolario()); } catch (e) { setTitolario(null); } }
+  useEffect(() => { rileggiTitolario(); puoCambiareTitolario().then(setPuoTitolario); }, []);
+  const classi = useMemo(() => {
+    const t = titolario ? classiDi(titolario) : [];
+    if (!t.length) return CLASSI.map(c => ({ ...c, attiva: ATTIVE.has(c.n), di_partenza: true }));
+    const vecchie = Object.fromEntries(CLASSI.map(c => [c.n, c]));
+    return t.map(r => ({ ...(vecchie[r.classe] || {}), n: r.classe, nome: r.nome, cosa: r.cosa, icona: ICONE[r.classe] || "📁", attiva: r.attiva, di_partenza: r.di_partenza, id: r.id, numero: r.numero }));
+  }, [titolario]);
 
   const inCostruzione = (cosa) => { setAvviso(`«${cosa}» è in costruzione: si costruisce alla fine, quando tutte le classi saranno pronte.`); };
   const apriClasse = (c) => {
     setAvviso("");
-    if (!ATTIVE.has(c.n)) { setClasse(null); setAvviso(`La classe ${c.n} ${c.nome} è da costruire.`); return; }
+    if (!c.attiva) { setClasse(null); setAvviso(c.di_partenza ? `La classe ${c.n} ${c.nome} è da costruire.` : `${c.n} ${c.nome}: ${PROMEMORIA}`); return; }
     setClasse(classe && classe.n === c.n ? null : c);
   };
   const pannello = PER_CAPIRE.find(p => p.id === aperto);
@@ -167,7 +252,7 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore 
           {pannello.titolario && (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, marginTop: 8 }}>
               <tbody>
-                {CLASSI.map(c => (
+                {classi.map(c => (
                   <tr key={c.n} style={{ borderTop: `1px solid ${S.bordo}` }}>
                     <td style={{ padding: "6px 8px", fontWeight: 700, whiteSpace: "nowrap" }}>{c.n}</td>
                     <td style={{ padding: "6px 8px", fontWeight: 700 }}>{c.nome}</td>
@@ -181,12 +266,26 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore 
       )}
 
       {/* Classi */}
-      <h3 style={{ margin: "22px 0 10px", fontSize: 15 }}>Le classi dell'archivio</h3>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "22px 0 10px" }}>
+        <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>Le classi dell'archivio</h3>
+        {puoTitolario && <button onClick={() => { setAvviso(""); setClasseMod({ tipo: "nuova", nome: "", cosa: "", messaggio: "", inCorso: false, conferma: false }); }} style={{ background: "#fff", color: S.azione, border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>➕ Nuova classe</button>}
+      </div>
       <div style={griglia}>
-        {CLASSI.map(c => (
-          <PulsanteNormale key={c.n} icona={c.icona} titolo={`${c.n} ${c.nome}`} sotto={ATTIVE.has(c.n) ? "Apri" : "da costruire"} spento={!ATTIVE.has(c.n)} selezionato={classe && classe.n === c.n} onClick={() => apriClasse(c)} />
+        {classi.map(c => (
+          <PulsanteNormale key={c.n} icona={c.icona} titolo={`${c.n} ${c.nome}`} sotto={c.attiva ? "Apri" : c.di_partenza ? "da costruire" : "creata: caricamento con la prossima versione"} spento={!c.attiva} selezionato={classe && classe.n === c.n} onClick={() => apriClasse(c)} />
         ))}
       </div>
+      {classi.some(c => !c.di_partenza) && <div style={{ fontSize: 12, color: S.grigio, marginTop: 6 }}>{PROMEMORIA}</div>}
+      {puoTitolario && classi.some(c => !c.di_partenza) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+          {classi.filter(c => !c.di_partenza).map(c => <span key={c.n} style={{ fontSize: 12 }}>{c.n} {c.nome}:{" "}
+            <button style={{ fontSize: 12, cursor: "pointer" }} onClick={() => { setAvviso(""); setClasseMod({ tipo: "cloud", riga: c, messaggio: "", inCorso: false }); }}>Crea nel cloud</button>{" "}
+            <button style={{ fontSize: 12, cursor: "pointer" }} onClick={() => { setAvviso(""); setClasseMod({ tipo: "rinomina", riga: c, nome: c.nome, cosa: c.cosa, messaggio: "", inCorso: false, conferma: false }); }}>✏️ Correggi il nome</button>{" "}
+            <button style={{ fontSize: 12, cursor: "pointer" }} onClick={() => { setAvviso(""); setClasseMod({ tipo: "togli", riga: c, messaggio: "", inCorso: false }); }}>🗑 Togli</button></span>)}
+        </div>
+      )}
+      {classeMod && <FinestraClasse stato={classeMod} setStato={setClasseMod} classi={classi} tutte={titolario ? classiDi(titolario, true) : []}
+        onFatto={async msg => { setClasseMod(null); setAvviso(msg); await rileggiTitolario(); }} />}
       {classe && classe.n === "01" && (
         <Scheda style={{ marginTop: 10, padding: "14px 18px" }}>
           <ArchivioSocieta key={giro} gestore={gestore} puoSoci={puoSoci} vaiA={vaiA} apriSubito={sottoDaAprire} onTorna={() => { setClasse(null); setSottoDaAprire(null); }} onCambiato={onCambiato} />

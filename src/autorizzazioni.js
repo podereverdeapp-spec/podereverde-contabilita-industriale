@@ -41,6 +41,13 @@ export const AUTORIZZAZIONI = [
     spiega: "Nel Controllo Prezzi di Acquisto decide in «Da sistemare»: nomi nuovi, prodotti uguali da unire, famiglie nuove, servizi a canone, fornitori delle righe pagate da Muratella. Senza, l'elenco si vede ma non si decide e non si cambiano le famiglie.",
     versione: 409,
   },
+  {
+    colonna: "puo_cambiare_titolario",
+    nome: "Può cambiare il titolario",
+    icona: "🗂️",
+    spiega: "Nell'Archivio documenti aggiunge classi nuove, corregge il nome delle classi e delle sottocartelle che contengono già documenti. Le sottocartelle le aggiunge chi gestisce i conti; una sottocartella vuota la corregge o la toglie chi l'ha creata.",
+    versione: 418,
+  },
 ];
 
 // L'elenco da mostrare: quelle descritte qui che il database conosce, più quelle del database non ancora descritte

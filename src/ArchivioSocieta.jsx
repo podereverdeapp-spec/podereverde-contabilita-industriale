@@ -5,12 +5,16 @@
 // B. 05 BILANCI: una scheda per esercizio con tre caselle e i termini dello statuto (art. 21); 06: data dell'ultima visura;
 //    10 FINANZIAMENTI SOCI: passaggio alla pagina «Rapporti con i soci»; 11: consultazione.
 // D. casi brutti 1–15. Carica e assegna solo chi gestisce i conti (regole bloccate nel database: SQL della versione 415).
+// Versione 418 (02/12/2026): sottocartelle lette dal titolario del database; «➕ Nuova sottocartella», «Correggi il nome», «Togli»
+// (giro approvato alle 16:31, claude/tenente_giro_cartelle_aggiungibili_02_12.md; scelte 1–6). Le 11 di partenza non si rinominano né si tolgono.
 import React, { useEffect, useMemo, useState } from "react";
 import { md5 } from "./md5";
 import {
   NOME_CARTELLA, SOTTOCARTELLE, browserAdatto, cartellaRicordata, scegliCartella, leggiCartella, documentiNelProgramma,
   preparaApertura, siApreNellaFinestra, sottocartellaSospetta, nomeProposto, controllaPrimaDiScrivere, contenutoGiaPresente,
   aggiungiDocumento, copiaNelProgramma, leggiBilanci, assegnaCasella, salvaDate, dataDalNome,
+  leggiTitolario, sottocartelleDi, titolarioDiRiserva, puoCambiareTitolario, creaSottocartella, rinominaNelDatabase, togliNelDatabase,
+  nomeCartellaPulito, prossimoNumero, cartellaSimile, creaNelCloud, vuotaNelCloud, rinominaNelCloud, togliDalCloud, cartelleNelCloudElenco,
 } from "./archivioSocieta";
 import { schedeBilanci, CASELLE, dataIt, giorniFra } from "./calcoloBilanci";
 import { oggiRoma } from "./dateRoma";
@@ -42,6 +46,10 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
   const [errore, setErrore] = useState("");
   const [esito, setEsito] = useState("");
   const [aperta, setAperta] = useState(apriSubito && SOTTOCARTELLE.includes(apriSubito) ? apriSubito : null);
+  const [titolario, setTitolario] = useState(null);     // versione 418: righe di ci_archivio_titolario (anche le tolte)
+  const [cartelleCloud, setCartelleCloud] = useState(null); // nomi delle sottocartelle nel cloud (null = cartella non scelta)
+  const [puoTitolario, setPuoTitolario] = useState(false);
+  const [cartellaMod, setCartellaMod] = useState(null); // finestra «Nuova sottocartella» / «Correggi il nome» / «Togli»
   const [cerca, setCerca] = useState("");
   const [vista, setVista] = useState(null);            // { titolo, url, tipo, avviso, nome }
   const [aggiungi, setAggiungi] = useState(null);      // modulo «Aggiungi documento»
@@ -50,15 +58,22 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
   async function rileggi(h = radice) {
     setLettura(true); setErrore("");
     // le tre letture sono indipendenti: se il cloud non risponde (Z: scollegato, cartella spostata), i documenti del programma si vedono lo stesso
-    const [docs, bil, el] = await Promise.allSettled([documentiNelProgramma(), leggiBilanci(), h ? leggiCartella(h) : Promise.resolve([])]);
+    const [docs, bil, el, tit, dirs] = await Promise.allSettled([documentiNelProgramma(), leggiBilanci(), h ? leggiCartella(h) : Promise.resolve([]), leggiTitolario(), h ? cartelleNelCloudElenco(h) : Promise.resolve(null)]);
     const err = [];
+    if (tit.status === "fulfilled") setTitolario(tit.value); else { setTitolario(titolarioDiRiserva()); err.push(`Titolario: ${tit.reason?.message} (si vedono le 11 sottocartelle di partenza)`); }
+    setCartelleCloud(dirs.status === "fulfilled" ? dirs.value : null);
     if (docs.status === "fulfilled") setDocumenti(docs.value); else err.push(`Documenti del programma: ${docs.reason?.message}`);
     if (bil.status === "fulfilled") setBilanci(bil.value); else err.push(`Bilanci: ${bil.reason?.message}`);
     if (el.status === "fulfilled") setElenco(el.value); else { setElenco([]); err.push(`Cartella del cloud non letta (${el.reason?.message}): si vedono solo i documenti copiati nel programma. Controllare che il disco del cloud sia collegato e premere «Aggiorna».`); }
     if (err.length) setErrore(err.join(" · "));
     setLettura(false);
   }
-  useEffect(() => { (async () => { const h = await cartellaRicordata(); if (h) setRadice(h); await rileggi(h); })(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { (async () => { const h = await cartellaRicordata(); if (h) setRadice(h); await rileggi(h); setPuoTitolario(await puoCambiareTitolario()); })(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // versione 418: le sottocartelle vere (dal titolario); finché non è letto, le 11 di partenza
+  const righeSotto = useMemo(() => sottocartelleDi(titolario || titolarioDiRiserva()), [titolario]);
+  const sotto = useMemo(() => righeSotto.map(r => r.nome_cartella), [righeSotto]);
+  const nonRegistrate = useMemo(() => (cartelleCloud || []).filter(n => !sotto.some(x => x.toUpperCase() === n.toUpperCase())), [cartelleCloud, sotto]);
+  const mancaNelCloud = n => cartelleCloud && !cartelleCloud.some(x => x.toUpperCase() === n.toUpperCase());
 
   async function scegli() {
     setErrore(""); setEsito("");
@@ -93,7 +108,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
   async function copia(f) {
     if (copiando) return;
     setErrore(""); setEsito(""); setCopiando(true);
-    try { await copiaNelProgramma(f); await rileggi(); await onCambiato?.(); setEsito(`«${f.nome}» copiato nel programma e registrato. Il file nel cloud non è stato toccato.`); }
+    try { await copiaNelProgramma(f, null, sotto); await rileggi(); await onCambiato?.(); setEsito(`«${f.nome}» copiato nel programma e registrato. Il file nel cloud non è stato toccato.`); }
     catch (e) { setErrore(`«${f.nome}»: ${e.message}`); }
     setCopiando(false);
   }
@@ -111,7 +126,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
       <td style={{ padding: "6px 8px", wordBreak: "break-word" }}>{f.nome}{f.doc && <span title="Copia identica nel programma" style={{ marginLeft: 6, fontSize: 11, color: S.verde, fontWeight: 700 }}>✔ nel programma</span>}</td>
       <td style={{ padding: "6px 8px", color: S.grigio, fontSize: 12 }}>{mostraSotto ? `${f.sottocartella}${f.interna ? " › " + f.interna : ""}` : (f.interna || "—")}</td>
       <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: S.grigio, fontSize: 12 }}>{f.byte ? dimensione(f.byte) : ""}</td>
-      <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{gestore && !f.doc && f.handle && f.sottocartella !== "10 FINANZIAMENTI SOCI" && SOTTOCARTELLE.includes(f.sottocartella) && <button disabled={copiando} style={{ ...pulsante(false), marginRight: 6 }} title="Il file è solo nel cloud: il programma ne fa una copia identica e lo registra" onClick={() => copia(f)}>Copia nel programma</button>}<button style={pulsante(false)} onClick={() => apri(f)}>{siApreNellaFinestra(f.nome) ? "Apri" : "Scarica"}</button></td>
+      <td style={{ padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{gestore && !f.doc && f.handle && f.sottocartella !== "10 FINANZIAMENTI SOCI" && sotto.includes(f.sottocartella) && <button disabled={copiando} style={{ ...pulsante(false), marginRight: 6 }} title="Il file è solo nel cloud: il programma ne fa una copia identica e lo registra" onClick={() => copia(f)}>Copia nel programma</button>}<button style={pulsante(false)} onClick={() => apri(f)}>{siApreNellaFinestra(f.nome) ? "Apri" : "Scarica"}</button></td>
     </tr>
   );
   const Tabella = ({ righe, mostraSotto }) => righe.length === 0 ? <div style={{ fontSize: 13, color: S.grigio, padding: "8px 0" }}>Nessun documento{radice ? "" : " nel programma (scegliere la cartella per vedere quelli del cloud)"}.</div> : (
@@ -126,6 +141,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
         <button style={pulsante(false)} onClick={onTorna}>← Torna all'Archivio</button>
         <b style={{ fontSize: 16, flex: 1 }}>🏛️ 01 SOCIETA'</b>
+        {gestore && <button style={pulsante(false)} onClick={() => { setEsito(""); setErrore(""); setCartellaMod({ tipo: "nuova", nome: "", messaggio: "", inCorso: false, conferma: false }); }}>➕ Nuova sottocartella</button>}
         {gestore && <button style={pulsante(true)} onClick={() => { setEsito(""); setErrore(""); if (!radice) { setErrore(`Per aggiungere un documento scegliere prima la cartella «${NOME_CARTELLA}».`); return; } setAggiungi({ sottocartella: aperta && aperta !== "10 FINANZIAMENTI SOCI" ? aperta : "", interna: "", file: null, data: "", titolo: "", conferma: false, inCorso: false, messaggio: "" }); }}>⬆️ Aggiungi documento</button>}
       </div>
 
@@ -145,12 +161,13 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
       {trovati && <div style={{ background: "#fff", border: `1px solid ${S.bordo}`, borderRadius: 10, padding: "8px 12px", marginTop: 8 }}><div style={{ fontSize: 12.5, marginBottom: 4 }}>Trovati: {trovati.length}</div><Tabella righe={trovati} mostraSotto /></div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 10, marginTop: 12 }}>
-        {SOTTOCARTELLE.map(s => {
+        {sotto.map(s => {
           const l = perSotto(s); const ultima = l.map(f => f.data).filter(Boolean).sort().pop();
           const sel = aperta === s;
           return (
             <button key={s} onClick={() => setAperta(sel ? null : s)} style={{ textAlign: "left", padding: "10px 12px", background: sel ? "#F2FBF8" : "#fff", border: `1px solid ${sel ? S.azione : S.bordo}`, borderRadius: 10, cursor: "pointer", color: S.testo }}>
               <div style={{ fontWeight: 700, fontSize: 13 }}>📁 {s}</div>
+              {mancaNelCloud(s) && <div style={{ fontSize: 12, color: S.rosso, marginTop: 2 }}>manca nel cloud</div>}
               <div style={{ fontSize: 12, color: S.grigio, marginTop: 3 }}>{l.length} {l.length === 1 ? "documento" : "documenti"}{ultima ? ` · ultimo del ${dataIt(ultima)}` : ""}</div>
               {s === "06 CAMERA DI COMMERCIO E PARTITA IVA" && ultimaVisura && <div style={{ fontSize: 12, color: S.azione, marginTop: 2 }}>Ultima visura: {dataIt(ultimaVisura)} ({giorniFra(ultimaVisura, oggi)} giorni fa)</div>}
               {s === "05 BILANCI" && <div style={{ fontSize: 12, color: schede.some(x => !x.completa || x.avvisi.length) ? S.rosso : S.verde, marginTop: 2 }}>{schede.filter(x => x.completa).length} su {schede.length} esercizi completi</div>}
@@ -159,10 +176,28 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
         })}
       </div>
 
+      {nonRegistrate.length > 0 && (
+        <div style={{ background: S.giallo, border: "1px solid #F2D48A", borderRadius: 10, padding: "8px 12px", marginTop: 10, fontSize: 13 }}>
+          <b>Nel cloud ci sono cartelle non registrate nel programma</b> (create a mano su Z:): i loro file non si vedono qui finché non si registrano.
+          {nonRegistrate.map(n => {
+            const m = n.match(/^(\d{2}) (.+)$/); const atteso = prossimoNumero(sottocartelleDi(titolario, "01", true));
+            const pul = m ? nomeCartellaPulito(m[2]) : {}; const registrabile = gestore && m && m[1] === atteso && !pul.errore && n === `${m[1]} ${pul.nome}`;   // ricontrollo 19:0x: il nome nel cloud deve essere già scritto come lo scrive il programma (maiuscole)
+            return <div key={n} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>📁 {n}
+              {registrabile ? <button style={{ ...pulsante(false), padding: "2px 8px" }} onClick={() => setCartellaMod({ tipo: "registra", nome: m[2], nomeCloud: n, messaggio: "", inCorso: false, conferma: true })}>Registra nel programma</button>
+                : <span style={{ color: S.grigio }}>— {gestore ? `si registra solo se si chiama «${atteso} NOME», tutto in maiuscolo (il numero lo dà il programma): rinominarla sul computer o avvisare il Dott. Bizzarri` : "la registra chi gestisce i conti"}</span>}</div>;
+          })}
+        </div>
+      )}
+
       {aperta && (
         <div style={{ background: "#fff", border: `1px solid ${S.bordo}`, borderRadius: 12, padding: "12px 14px", marginTop: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <b style={{ flex: 1, fontSize: 14 }}>📂 {aperta}</b>
+            {(() => { const r = righeSotto.find(x => x.nome_cartella === aperta); if (!r) return null; return <>
+              {gestore && radice && mancaNelCloud(aperta) && <button style={pulsante(false)} onClick={async () => { setErrore(""); try { await creaNelCloud(radice, aperta); await rileggi(); setEsito(`Cartella «${aperta}» creata nel cloud.`); } catch (e) { setErrore(`«${aperta}»: ${e.message}`); } }}>Crea nel cloud</button>}
+              {gestore && !r.di_partenza && <button style={pulsante(false)} onClick={() => { setEsito(""); setErrore(""); setCartellaMod({ tipo: "rinomina", riga: r, nome: r.nome, messaggio: "", inCorso: false, conferma: false }); }}>✏️ Correggi il nome</button>}
+              {gestore && !r.di_partenza && <button style={pulsante(false)} onClick={() => { setEsito(""); setErrore(""); setCartellaMod({ tipo: "togli", riga: r, nome: r.nome, messaggio: "", inCorso: false, conferma: false }); }}>🗑 Togli</button>}
+            </>; })()}
             {aperta === "10 FINANZIAMENTI SOCI" && puoSoci && <button style={pulsante(true)} onClick={() => vaiA("rapporti-soci")}>Vai a «Rapporti con i soci» →</button>}
             <button style={pulsante(false)} onClick={() => setAperta(null)}>✕</button>
           </div>
@@ -181,13 +216,16 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
         </Finestra>
       )}
 
-      {aggiungi && <ModuloAggiungi stato={aggiungi} setStato={setAggiungi} elenco={tutti} documenti={documenti} radice={radice} onRileggi={() => rileggi()}
+      {cartellaMod && <FinestraCartella stato={cartellaMod} setStato={setCartellaMod} righe={righeSotto} tutteLeRighe={sottocartelleDi(titolario, "01", true)} radice={radice} documenti={documenti} puoTitolario={puoTitolario}
+        onFatto={async (msg, nuovoNome, attenzione) => { setCartellaMod(null); await rileggi(); if (attenzione) setErrore(e => e ? `${msg} — ${e}` : msg); else setEsito(msg); if (nuovoNome !== undefined) setAperta(nuovoNome); onCambiato && onCambiato(); }} />}
+
+      {aggiungi && <ModuloAggiungi stato={aggiungi} setStato={setAggiungi} elenco={tutti} documenti={documenti} radice={radice} sotto={sotto} onRileggi={() => rileggi()}
         onFatto={async (percorso) => { setAggiungi(null); setEsito(`Documento scritto nel cloud, copiato nel programma e registrato: ${percorso}`); await rileggi(); onCambiato && onCambiato(); }} />}
     </div>
   );
 }
 
-function ModuloAggiungi({ stato, setStato, elenco, documenti, radice, onFatto, onRileggi }) {
+function ModuloAggiungi({ stato, setStato, elenco, documenti, radice, onFatto, onRileggi, sotto = SOTTOCARTELLE }) {
   const s = stato; const set = x => setStato(v => ({ ...v, ...x }));
   const interne = useMemo(() => [...new Set(elenco.filter(f => f.sottocartella === s.sottocartella && f.interna).map(f => f.interna))].sort(), [elenco, s.sottocartella]);
   const nome = s.file && s.titolo.trim() ? nomeProposto(s.data, s.titolo, s.file.name) : "";
@@ -203,7 +241,7 @@ function ModuloAggiungi({ stato, setStato, elenco, documenti, radice, onFatto, o
     set({ inCorso: true });
     try {
       const byte = new Uint8Array(await s.file.arrayBuffer());
-      const no = controllaPrimaDiScrivere({ sottocartella: s.sottocartella, interna: s.interna, nome, byte, elenco });
+      const no = controllaPrimaDiScrivere({ sottocartella: s.sottocartella, interna: s.interna, nome, byte, elenco, sottocartelle: sotto });
       if (no) throw new Error(no);
       const gia = await contenutoGiaPresente(md5(byte), byte.length, elenco, documenti);
       if (gia) throw new Error(`c'è già: ${gia}. Non scrivo niente.${documenti.some(d => d.percorso === gia) ? "" : " È nel cloud ma non ancora nel programma: chiudere questa finestra e premere «Copia nel programma» sulla sua riga."}`);
@@ -219,7 +257,7 @@ function ModuloAggiungi({ stato, setStato, elenco, documenti, radice, onFatto, o
   return (
     <Finestra titolo="⬆️ Aggiungi documento alla classe 01 SOCIETA'" onChiudi={() => !s.inCorso && setStato(null)}>
       <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
-        <label>Sottocartella<select aria-label="Sottocartella" style={campo} value={s.sottocartella} onChange={e => set({ sottocartella: e.target.value, interna: "", conferma: false })}><option value="">— scegliere —</option>{SOTTOCARTELLE.filter(x => x !== "10 FINANZIAMENTI SOCI").map(x => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label>Sottocartella<select aria-label="Sottocartella" style={campo} value={s.sottocartella} onChange={e => set({ sottocartella: e.target.value, interna: "", conferma: false })}><option value="">— scegliere —</option>{sotto.filter(x => x !== "10 FINANZIAMENTI SOCI").map(x => <option key={x} value={x}>{x}</option>)}</select></label>
         <div style={{ fontSize: 12, color: S.grigio, marginTop: -6 }}>I documenti dei finanziamenti dei soci si caricano da «Rapporti con i soci», che scrive in «10 FINANZIAMENTI SOCI».</div>
         {interne.length > 0 && <label>Cartella interna<select aria-label="Cartella interna" style={campo} value={s.interna} onChange={e => set({ interna: e.target.value })}><option value="">(direttamente in {s.sottocartella})</option>{interne.map(x => <option key={x} value={x}>{x}</option>)}</select></label>}
         <label>File<input aria-label="File" type="file" style={campo} onChange={e => { const f = e.target.files?.[0] || null; set({ file: f, data: s.data || (f && dataDalNome(f.name)) || "" }); }} /></label>
@@ -232,6 +270,78 @@ function ModuloAggiungi({ stato, setStato, elenco, documenti, radice, onFatto, o
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <button style={pulsante(false)} disabled={s.inCorso} onClick={() => setStato(null)}>Annulla</button>
           <button style={pulsante(true)} disabled={s.inCorso} onClick={scrivi}>{s.inCorso ? "Scrittura in corso…" : "Scrivi"}</button>
+        </div>
+      </div>
+    </Finestra>
+  );
+}
+
+// versione 418: «➕ Nuova sottocartella», «Registra nel programma» (caso 7), «Correggi il nome», «Togli».
+// Le regole sono nel database (ci_archivio_*): qui si mostra prima il nome che avrà la cartella e si scrive nel cloud.
+// Ordine: per creare, prima il database (il numero lo dà lui) e poi il cloud; per rinominare e togliere, prima il cloud e poi il database,
+// e se il database rifiuta si rimette il cloud com'era (giro, punto C.2: «se il cloud non riesce, non cambia niente»).
+function FinestraCartella({ stato, setStato, righe, tutteLeRighe, radice, documenti, puoTitolario, onFatto }) {
+  const s = stato; const set = x => setStato(v => ({ ...v, ...x }));
+  const pulito = nomeCartellaPulito(s.nome);
+  const numero = s.tipo === "nuova" || s.tipo === "registra" ? prossimoNumero(tutteLeRighe) : s.riga && String(s.riga.numero).padStart(2, "0");
+  const anteprima = pulito.nome ? `${numero} ${pulito.nome}` : "";
+  const simile = (s.tipo === "nuova" || s.tipo === "rinomina") && pulito.nome ? cartellaSimile(pulito.nome, righe.filter(r => !s.riga || r.id !== s.riga.id)) : null;
+  const docsNelProgramma = s.riga ? (documenti || []).filter(d => d.sottocartella === s.riga.nome_cartella).length : 0;
+  const titolo = { nuova: "➕ Nuova sottocartella in 01 SOCIETA'", registra: "Registra nel programma una cartella del cloud", rinomina: `✏️ Correggi il nome di «${s.riga?.nome_cartella}»`, togli: `🗑 Togli «${s.riga?.nome_cartella}»` }[s.tipo];
+
+  async function esegui() {
+    set({ messaggio: "" });
+    if (s.tipo !== "togli" && pulito.errore) return set({ messaggio: pulito.errore });
+    if (simile && !s.conferma) return set({ messaggio: `C'è già «${simile}», che sembra la stessa cosa. Se è proprio un'altra cartella, spunta la casella e premi di nuovo.` });
+    if ((s.tipo === "rinomina" || s.tipo === "togli") && !radice) return set({ messaggio: "Per correggere o togliere una cartella va scelta prima la cartella del cloud «01 SOCIETA'» (in alto): il programma deve vedere se nel cloud è vuota." });
+    set({ inCorso: true });
+    try {
+      if (s.tipo === "nuova" || s.tipo === "registra") {
+        const r = await creaSottocartella("01", pulito.nome);
+        if (s.tipo === "registra" && r.nome_cartella.toUpperCase() !== s.nomeCloud.toUpperCase()) {
+          return onFatto(`Registrata come «${r.nome_cartella}», ma nel cloud si chiama «${s.nomeCloud}»: va rinominata sul computer, oppure avvisare il Dott. Bizzarri.`, r.nome_cartella, true);
+        }
+        let nota = "", attenzione = false;
+        if (s.tipo === "nuova") {
+          if (radice) { try { await creaNelCloud(radice, r.nome_cartella); nota = " e creata nel cloud"; } catch (e) { attenzione = true; nota = `; nel cloud NON è stata creata (${e.message}): resta segnata «manca nel cloud», con il tasto «Crea nel cloud»`; } }
+          else { attenzione = true; nota = "; la cartella del cloud non è scelta: resta segnata «manca nel cloud», con il tasto «Crea nel cloud»"; }
+        }
+        return onFatto(`Sottocartella «${r.nome_cartella}» registrata nel programma${nota}.`, r.nome_cartella, attenzione);
+      }
+      const vuotaCloud = await vuotaNelCloud(radice, s.riga.nome_cartella);
+      if (s.tipo === "togli") {
+        if (docsNelProgramma || !vuotaCloud) throw new Error("la cartella contiene documenti: non si toglie (si può solo correggere il nome, con «Può cambiare il titolario»)");
+        await togliNelDatabase(s.riga.id, vuotaCloud);
+        try { await togliDalCloud(radice, s.riga.nome_cartella); } catch (e) { return onFatto(`Tolta dal programma; nel cloud la cartella vuota è rimasta (${e.message}).`, null, true); }
+        return onFatto(`Sottocartella «${s.riga.nome_cartella}» tolta. Il numero ${String(s.riga.numero).padStart(2, "0")} non si riusa.`, null);
+      }
+      // rinomina
+      if ((docsNelProgramma || !vuotaCloud) && !puoTitolario) throw new Error("la cartella contiene documenti: il nome lo corregge solo chi ha «Può cambiare il titolario»");
+      const nuovo = anteprima, vecchio = s.riga.nome_cartella;
+      const c = await rinominaNelCloud(radice, vecchio, nuovo);
+      try { await rinominaNelDatabase(s.riga.id, pulito.nome, vuotaCloud); }
+      catch (e) {
+        if (c.esito === "rinominata") { try { await rinominaNelCloud(radice, nuovo, vecchio); } catch (e2) { throw new Error(`${e.message}. ATTENZIONE: nel cloud la cartella è rimasta «${nuovo}» (${e2.message}): avvisare il Dott. Bizzarri`); } }
+        throw e;
+      }
+      return onFatto(`Nome corretto: «${vecchio}» → «${nuovo}»${c.esito === "manca nel cloud" ? " nel programma; nel cloud la cartella non c'era: resta segnata «manca nel cloud»" : ", nel programma e nel cloud"}.`, nuovo, c.esito === "manca nel cloud");
+    } catch (e) { set({ inCorso: false, messaggio: e.message }); }
+  }
+
+  const campo = { width: "100%", padding: "7px 9px", border: `1px solid ${S.bordo}`, borderRadius: 7, fontSize: 13, boxSizing: "border-box" };
+  return (
+    <Finestra titolo={titolo} onChiudi={() => !s.inCorso && setStato(null)}>
+      <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
+        {s.tipo !== "togli" && <label>Nome (solo il nome: il numero lo dà il programma)<input aria-label="Nome della cartella" style={campo} value={s.nome} disabled={s.tipo === "registra"} placeholder="es. VERBALI DEL COLLEGIO SINDACALE" onChange={e => set({ nome: e.target.value, conferma: false, messaggio: "" })} /></label>}
+        {s.tipo !== "togli" && <div>Si chiamerà: <b>{anteprima || "—"}</b>{s.tipo === "nuova" && <span style={{ color: S.grigio }}> (numero indicativo: lo scrive il database al momento della conferma)</span>}</div>}
+        {s.tipo === "nuova" && <div style={{ fontSize: 12, color: S.grigio }}>La sottocartella si usa subito per «Aggiungi documento». Il programma la registra e la crea nel cloud, se la cartella del cloud è scelta. Chi l'ha creata può correggerne il nome o toglierla finché è vuota; poi il nome lo corregge solo chi ha «Può cambiare il titolario».</div>}
+        {s.tipo === "togli" && <div>Si toglie solo se è vuota, nel programma ({docsNelProgramma} documenti) e nel cloud. Il numero {String(s.riga.numero).padStart(2, "0")} non si riusa più.</div>}
+        {s.tipo === "rinomina" && <div style={{ fontSize: 12, color: S.grigio }}>Documenti nel programma: {docsNelProgramma}. Se la cartella è piena (nel programma o nel cloud) il nome lo corregge solo chi ha «Può cambiare il titolario»; i documenti nel programma seguono la cartella.</div>}
+        {simile && <label style={{ background: S.giallo, padding: 8, borderRadius: 8 }}><input type="checkbox" checked={!!s.conferma} onChange={e => set({ conferma: e.target.checked })} /> C'è già «{simile}»: confermo che è un'altra cartella</label>}
+        {s.messaggio && <div role="alert" style={{ background: S.rossoChiaro, border: `1px solid ${S.rosso}`, color: S.rosso, borderRadius: 8, padding: "8px 10px" }}>{s.messaggio}</div>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button style={pulsante(false)} disabled={s.inCorso} onClick={() => setStato(null)}>Annulla</button>
+          <button style={pulsante(true)} disabled={s.inCorso} onClick={esegui}>{s.inCorso ? "In corso…" : { nuova: "Crea", registra: "Registra", rinomina: "Correggi", togli: "Togli" }[s.tipo]}</button>
         </div>
       </div>
     </Finestra>
