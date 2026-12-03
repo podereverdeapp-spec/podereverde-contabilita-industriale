@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase";
 import { C } from "./style";
 import { numerizzaCampi, round2, formattaEuro, fetchAllPages } from "./parsingUtils";
@@ -24,7 +24,7 @@ export function eccedenzaRealizzo(r) {
   return round2(Math.max(0, (Number(r.valore_realizzo_stimato) || 0) - (Number(r.costo_acquisto) || 0) - (Number(r.costi_crescita_preriproduttiva) || 0)));
 }
 import SchedaRiproduttore from "./SchedaRiproduttore";
-import { confermaRicalcoloConAnomalie } from "./controlliRegistri";
+import { contaAnomalieAperte } from "./controlliRegistri";
 
 // ── Costo rimasto all'uscita di un riproduttore ────────────────────────────────────────────
 // Quando un riproduttore esce (venduto, macellato, morto) la parte del suo costo non ancora
@@ -96,34 +96,19 @@ export function realizzoRealeUscita({ rip, prezzoSchedaCarcassa, prezzoRiformaCa
   return { valore: null, fonte: "dati reali mancanti (peso o prezzo): si tiene la stima, nessun conguaglio" };
 }
 
-async function distribuisciResiduiUscita({ usciti, tuttiAnimali, tutteUnita, mappaLottiPerId }) {
-  // 1. Azzero le quote date in un'elaborazione precedente
-  const { data: conQuota, error: eQ } = await fetchAllPages((da, a) => supabase.from("ci_costo_animale_annuale")
-    .select("id, costo_mantenimento, costo_nascita_ereditato").gt("quota_residuo_riproduttori", 0).range(da, a));
-  if (eQ) throw new Error(`Errore leggendo le quote dei riproduttori usciti: ${eQ.message}`);
-  for (const r of conQuota || []) {
-    const { error } = await supabase.from("ci_costo_animale_annuale").update({
-      quota_residuo_riproduttori: 0,
-      costo_totale_anno: round2((parseFloat(r.costo_mantenimento) || 0) + (parseFloat(r.costo_nascita_ereditato) || 0)),
-    }).eq("id", r.id);
-    if (error) throw new Error(error.message);
-  }
-  await supabase.from("ci_residuo_riproduttore").update({ residuo_all_uscita: null, residuo_uscita_anno: null, residuo_uscita_destinazione: null, conguaglio_uscita: null, realizzo_reale_fonte: null })
-    .not("residuo_uscita_anno", "is", null);
-
+// Versione 419: solo calcolo. Le scritture le fa la funzione del database ci_salva_riproduttori,
+// tutte insieme o nessuna (prima azzeramento delle quote vecchie, poi esiti e quote nuove).
+function pianoUscite({ usciti, tuttiAnimali, tutteUnita, mappaLottiPerId, righeCosto }) {
   const animaliPerId = new Map(tuttiAnimali.map(a => [a.id, a]));
   const unitaPerChiave = new Map(tutteUnita.map(u => [`${u.lotto_id}|${u.nr}`, u]));
-  const righeAnno = new Map(); // "specie|anno" → righe di costo
-  async function righeDi(specie, anno) {
-    const k = `${specie}|${anno}`;
-    if (!righeAnno.has(k)) {
-      const { data, error } = await fetchAllPages((da, a) => supabase.from("ci_costo_animale_annuale")
-        .select("id, animale_id, lotto_id, unita_nr, uba_giorni").eq("specie", specie).eq("anno", anno).range(da, a));
-      if (error) throw new Error(error.message);
-      righeAnno.set(k, data || []);
-    }
-    return righeAnno.get(k);
+  const righeAnno = new Map(); // "specie|anno" → righe di costo (lette una volta sola all'inizio)
+  for (const r of righeCosto) {
+    const k = `${r.specie}|${r.anno}`;
+    if (!righeAnno.has(k)) righeAnno.set(k, []);
+    righeAnno.get(k).push(r);
   }
+  const righeDi = (specie, anno) => righeAnno.get(`${specie}|${anno}`) || [];
+  const esiti = []; // { animale_id, campi }
 
   const quote = new Map(); // id riga di costo → euro ricevuti
   const aggiungi = (id, euro) => quote.set(id, round2((quote.get(id) || 0) + euro));
@@ -136,13 +121,12 @@ async function distribuisciResiduiUscita({ usciti, tuttiAnimali, tutteUnita, map
     if (u.realizzoReale.prosecuzione) {
       const s = u.realizzoReale.prosecuzione;
       const valore = round2(residuoPrima + (u.realizzoStimato || 0));
-      const { error: eP } = await supabase.from("ci_residuo_riproduttore").update({
+      esiti.push({ animale_id: u.rip.id, campi: {
         residuo_all_uscita: residuoPrima, conguaglio_uscita: round2(-residuoPrima), residuo_uscita_anno: u.annoUscita,
         residuo_uscita_destinazione: `Proseguito da ${s.nome ? s.nome + " " : ""}${s.bdn || ""}: il suo valore di ${formattaEuro(valore)} (costo rimasto ${formattaEuro(residuoPrima)} + realizzo stimato ${formattaEuro(u.realizzoStimato || 0)}) è il costo d'ingresso del successore (prezzo nella sua scheda: ${formattaEuro(parseFloat(s.prezzo_acquisto) || 0)})`,
         valore_realizzo_reale: valore, realizzo_reale_fonte: u.realizzoReale.fonte, anno_uscita: u.annoUscita, conguaglio_applicato: true,
-        residuo_rimanente: 0, updated_at: new Date().toISOString(),
-      }).eq("id", u.residuoId);
-      if (eP) throw new Error(`Errore registrando lo scambio di ${u.rip.bdn}: ${eP.message}`);
+        residuo_rimanente: 0,
+      } });
       continue;
     }
     // Conguaglio: stima − ricavo vero. Ricavato meno del previsto → ai figli passa di più;
@@ -156,7 +140,7 @@ async function distribuisciResiduiUscita({ usciti, tuttiAnimali, tutteUnita, map
     if (residuo <= 0) {
       destinazione = "Nessun costo rimasto";
     } else {
-      const righe = await righeDi(u.rip.specie, u.annoUscita);
+      const righe = righeDi(u.rip.specie, u.annoUscita);
       const rigaAnimale = new Map(righe.filter(r => r.animale_id).map(r => [r.animale_id, r]));
       const rigaUnita = new Map(righe.filter(r => r.lotto_id).map(r => [`${r.lotto_id}|${r.unita_nr}`, r]));
 
@@ -174,11 +158,11 @@ async function distribuisciResiduiUscita({ usciti, tuttiAnimali, tutteUnita, map
       const nascitaPostuma = n => !!n && giorno(n) > data && giorno(n) <= limitePostumi;
       const figliPostumi = [];
       for (const f of u.figli.filter(f => nascitaPostuma(f.nascita))) {
-        const r = (await righeDi(u.rip.specie, new Date(f.nascita).getFullYear())).find(x => x.animale_id === f.id);
+        const r = righeDi(u.rip.specie, new Date(f.nascita).getFullYear()).find(x => x.animale_id === f.id);
         if (r) figliPostumi.push({ anno: new Date(f.nascita).getFullYear(), riga: r });
       }
       for (const x of u.unitaFiglie.filter(x => x.stato !== "registrato_individuale" && nascitaPostuma(x.nascita))) {
-        const r = (await righeDi(u.rip.specie, new Date(x.nascita).getFullYear())).find(y => y.lotto_id === x.lotto_id && y.unita_nr === x.nr);
+        const r = righeDi(u.rip.specie, new Date(x.nascita).getFullYear()).find(y => y.lotto_id === x.lotto_id && y.unita_nr === x.nr);
         if (r) figliPostumi.push({ anno: new Date(x.nascita).getFullYear(), riga: r });
       }
       let riceventi = [];
@@ -222,32 +206,18 @@ async function distribuisciResiduiUscita({ usciti, tuttiAnimali, tutteUnita, map
         distribuiti++; totale = round2(totale + residuo);
       } else nonDistribuiti++;
     }
-    const { error: eR } = await supabase.from("ci_residuo_riproduttore").update({
+    esiti.push({ animale_id: u.rip.id, campi: {
       residuo_all_uscita: residuoPrima, conguaglio_uscita: conguaglio, residuo_uscita_anno: annoRicevimento, residuo_uscita_destinazione: destinazione,
       valore_realizzo_reale: u.realizzoReale.valore, realizzo_reale_fonte: u.realizzoReale.fonte, anno_uscita: u.annoUscita, conguaglio_applicato: u.realizzoReale.valore != null,
-      ...(destinazione.startsWith("NON DISTRIBUITO") ? {} : { residuo_rimanente: 0 }), updated_at: new Date().toISOString(),
-    }).eq("id", u.residuoId);
-    if (eR) throw new Error(`Errore registrando il costo rimasto di ${u.rip.bdn}: ${eR.message}`);
+      ...(destinazione.startsWith("NON DISTRIBUITO") ? {} : { residuo_rimanente: 0 }),
+    } });
   }
 
-  // 2. Scrivo le quote nelle righe di costo di chi le riceve
-  const ids = [...quote.keys()];
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data: righe, error } = await supabase.from("ci_costo_animale_annuale")
-      .select("id, costo_mantenimento, costo_nascita_ereditato").in("id", ids.slice(i, i + 200));
-    if (error) throw new Error(error.message);
-    for (const r of righe || []) {
-      const q = quote.get(r.id);
-      const { error: eU } = await supabase.from("ci_costo_animale_annuale").update({
-        quota_residuo_riproduttori: q,
-        costo_totale_anno: round2((parseFloat(r.costo_mantenimento) || 0) + (parseFloat(r.costo_nascita_ereditato) || 0) + q),
-      }).eq("id", r.id);
-      if (eU) throw new Error(eU.message);
-    }
-  }
-  if (!usciti.length) return "";
-  return `\n\nRiproduttori usciti: ${usciti.length}. Costo rimasto all'uscita distribuito per ${distribuiti} di loro (${formattaEuro(totale)} in tutto)` +
+  const quoteUscita = [...quote.entries()].map(([id, q]) => ({ id, q }));
+  const testo = !usciti.length ? "" :
+    `Riproduttori usciti: ${usciti.length}. Costo rimasto all'uscita distribuito per ${distribuiti} di loro (${formattaEuro(totale)} in tutto)` +
     (nonDistribuiti ? `; ⚠️ ${nonDistribuiti} NON distribuiti (manca il Report Costi dell'anno di uscita).` : ".");
+  return { esiti, quoteUscita, testo };
 }
 
 export default function ReportRiproduttori() {
@@ -268,6 +238,9 @@ export default function ReportRiproduttori() {
   const [provenienzeEspanse, setProvenienzeEspanse] = useState(new Set());
   const [specieEspanse, setSpecieEspanse] = useState(new Set());
   const [animaleSelezionato, setAnimaleSelezionato] = useState(null);
+  // Versione 419: messaggi dentro la pagina (niente finestre del browser)
+  const [messaggio, setMessaggio] = useState(null); // { tipo: "ok" | "avviso" | "errore", testo }
+  const [anomalieDaConfermare, setAnomalieDaConfermare] = useState(0);
 
   function toggleProvenienza(p) {
     setProvenienzeEspanse(prev => { const n = new Set(prev); n.has(p) ? n.delete(p) : n.add(p); return n; });
@@ -298,10 +271,42 @@ export default function ReportRiproduttori() {
     return mappa;
   }
 
+  // Primo clic: controlli prima di calcolare. Le anomalie aperte si confermano nella pagina.
+  // un solo calcolo alla volta anche con il doppio clic
+  const inCorso = useRef(false);
+  async function chiediElaborazione() {
+    if (inCorso.current || elaborando) return;
+    inCorso.current = true;
+    try {
+      setMessaggio(null);
+      setAnomalieDaConfermare(0);
+      const n = await contaAnomalieAperte();
+      if (n) { setAnomalieDaConfermare(n); return; }
+      await elabora();
+    } finally { inCorso.current = false; }
+  }
+  async function avviaDopoConferma() {
+    if (inCorso.current || elaborando) return;
+    inCorso.current = true;
+    try { await elabora(); } finally { inCorso.current = false; }
+  }
+
   async function elabora() {
-    if (!(await confermaRicalcoloConAnomalie())) return;
+    setAnomalieDaConfermare(0);
+    setMessaggio(null);
     setElaborando(true);
     try {
+      // Regola del Dott. Bizzarri (02/12 ore 18:21): prima gli anni del Report Costi, poi i Riproduttori.
+      // Controllo subito, per non far aspettare il calcolo; la funzione del database lo rifà al salvataggio.
+      setAvanzamento("Controllo degli anni del Report Costi");
+      const { data: statoAnni, error: eS } = await supabase.rpc("ci_stato_anni_costi");
+      if (eS) throw new Error(`Non riesco a leggere lo stato degli anni del Report Costi: ${eS.message}`);
+      const daRifare = (statoAnni || []).filter(x => x.anno <= anno && (x.stato === "da_rifare" || x.stato === "sconosciuto")).map(x => x.anno).sort((x, y) => x - y);
+      if (daRifare.length) {
+        setMessaggio({ tipo: "avviso", testo: `Prima ricalcola e salva nel Report Costi: ${daRifare.join(", ")}. I Riproduttori non sono stati calcolati né salvati.` });
+        setElaborando(false); setAvanzamento(null);
+        return;
+      }
       await assicuraPrezziRiforma();
       const parametriMap = await caricaParametri();
       setParametri(parametriMap);
@@ -347,14 +352,14 @@ export default function ReportRiproduttori() {
       const riproduttoriAttivi = tutti.filter(a => a.riproduttore)
         .sort((x, y) => (x.nascita || "9999").localeCompare(y.nascita || "9999") || x.id - y.id);
       if (riproduttoriAttivi.length === 0) {
-        alert("Nessun animale marcato come riproduttore in anagrafica.");
-        setElaborando(false);
+        setMessaggio({ tipo: "avviso", testo: "Nessun animale marcato come riproduttore in anagrafica." });
+        setElaborando(false); setAvanzamento(null);
         return;
       }
 
       setAvanzamento("Lettura dei costi annuali");
       const { data: righeCosto, error: eC } = await fetchAllPages((da, a) => supabase.from("ci_costo_animale_annuale")
-        .select("id,anno,animale_id,lotto_id,unita_nr,specie,costo_mantenimento,costo_nascita_ereditato,costo_nascita_da_madre,costo_nascita_da_padre,quota_scaricata_su_figli,quota_residuo_riproduttori")
+        .select("id,anno,animale_id,lotto_id,unita_nr,specie,uba_giorni,costo_mantenimento,costo_nascita_ereditato,costo_nascita_da_madre,costo_nascita_da_padre,quota_scaricata_su_figli,quota_residuo_riproduttori")
         .order("id").range(da, a));
       if (eC) throw new Error(eC.message);
       const righe = numerizzaCampi(righeCosto || [], ["costo_mantenimento", "costo_nascita_ereditato", "costo_nascita_da_madre", "costo_nascita_da_padre", "quota_scaricata_su_figli", "quota_residuo_riproduttori"]);
@@ -478,98 +483,71 @@ export default function ReportRiproduttori() {
         i.residuo = i.residuoTotale;
       });
 
-      // ── Scrittura ─────────────────────────────────────────────────────────────────────────
-      // 1) Costo di nascita dei nati (solo dove cambia), e nell'app per i capi con matricola
-      let figliAggiornati = 0, n = 0;
+      // ── Piano di scrittura (versione 419) ─────────────────────────────────────────────────
+      // La pagina calcola, il database scrive tutto insieme o niente (ci_salva_riproduttori).
+      // 1) Costo di nascita dei nati, e nell'app per i capi con matricola nati in azienda
+      //    (autorizzato dal Dott. Bizzarri il 03/10/2026; mai sopra un costo d'acquisto)
+      setAvanzamento("Preparazione del salvataggio");
+      const pianoNascita = [], pianoApp = [];
       const natiTutti = [...natiPerChiave.values()].flat();
       for (const r of natiTutti) {
-        if (++n % 50 === 0) setAvanzamento(`Costo di nascita dei nati: ${n} di ${natiTutti.length}`);
         const c = costoNascitaCalcolato.get(r.id) || { madre: 0, padre: 0 };
         const nascita = round2(c.madre + c.padre);
-        if (round2(r.costo_nascita_da_madre) !== c.madre || round2(r.costo_nascita_da_padre) !== c.padre || round2(r.costo_nascita_ereditato) !== nascita) {
-          const { error } = await supabase.from("ci_costo_animale_annuale").update({
-            costo_nascita_da_madre: c.madre, costo_nascita_da_padre: c.padre, costo_nascita_ereditato: nascita,
-            costo_totale_anno: round2(r.costo_mantenimento + nascita + (r.quota_residuo_riproduttori || 0)),
-          }).eq("id", r.id);
-          if (error) throw new Error(error.message);
-        }
+        pianoNascita.push({ id: r.id, madre: c.madre, padre: c.padre });
         if (r.animale_id) {
-          // Costo di nascita anche nella scheda dell'app (campo «costo iniziale», tipo «nascita»):
-          // autorizzato dal Dott. Bizzarri il 03/10/2026, solo per i nati in azienda.
           const a = tutti.find(x => x.id === r.animale_id);
-          if (a && (round2(parseFloat(a.costo_iniziale) || 0) !== nascita || a.tipo_costo_iniziale !== "nascita")) {
-            const { error: eApp } = await supabase.from("animali").update({ costo_iniziale: nascita, tipo_costo_iniziale: "nascita" })
-              .eq("id", a.id).eq("provenienza", "Nato in azienda");
-            if (eApp) throw new Error(`Errore scrivendo il costo di nascita di ${nomeAnimale(a)} nell'app: ${eApp.message}`);
+          if (a && a.provenienza === "Nato in azienda" && a.tipo_costo_iniziale !== "acquisto" &&
+              (round2(parseFloat(a.costo_iniziale) || 0) !== nascita || a.tipo_costo_iniziale !== "nascita")) {
+            pianoApp.push({ animale_id: a.id, costo: nascita });
           }
         }
-        figliAggiornati++;
       }
+      const figliAggiornati = natiTutti.length;
 
       // 2) Riproduttori: residuo, scarichi per anno, quota messa nella mandria sulla propria riga
       const usciti = [];
-      let elaborati = 0;
+      const pianoRiproduttori = [];
       const perAnno = Object.fromEntries(mandria.map(m => [`${m.specie}|${m.anno}`, m]));
       for (const i of info) {
-        elaborati++;
-        setAvanzamento(`Riproduttore ${elaborati} di ${info.length} (${nomeAnimale(i.rip)})`);
-        const valori = {
-          specie: i.rip.specie, costo_acquisto: i.partenza, costi_crescita_preriproduttiva: i.crescita, valore_realizzo_stimato: i.realizzo,
-          residuo_totale: i.residuoTotale, residuo_rimanente: i.residuo, vita_produttiva_attesa_anni: i.vita, vita_produttiva_personalizzata: i.personalizzata,
-          anno_inizio_riproduzione: i.primo, conto_sospeso: 0, mantenimento_sospeso: 0, updated_at: new Date().toISOString(),
-        };
-        let residuoId = i.rec?.id;
-        if (residuoId) {
-          const { error } = await supabase.from("ci_residuo_riproduttore").update(valori).eq("id", residuoId);
-          if (error) throw new Error(`Errore aggiornando ${nomeAnimale(i.rip)}: ${error.message}`);
-        } else {
-          const { data: nuovo, error } = await supabase.from("ci_residuo_riproduttore").insert([{ animale_id: i.rip.id, ...valori }]).select().single();
-          if (error) throw new Error(`Errore creando il residuo di ${nomeAnimale(i.rip)}: ${error.message}`);
-          residuoId = nuovo.id;
-        }
-        const { error: eDel } = await supabase.from("ci_scarico_riproduttore_annuale").delete().eq("residuo_riproduttore_id", residuoId);
-        if (eDel) throw new Error(eDel.message);
-        if (i.contributi.length) {
-          const { error: eIns } = await supabase.from("ci_scarico_riproduttore_annuale").insert(i.contributi.map(c => ({
-            residuo_riproduttore_id: residuoId, anno: c.anno, quota_annuale_dovuta: c.contributo, conto_sospeso_utilizzato: 0,
-            totale_scaricato_anno: c.contributo, n_figli_anno: c.figliPropri,
-            quota_per_figlio: perAnno[`${i.rip.specie}|${c.anno}`]?.costo_nascita_per_nato || 0,
-          })));
-          if (eIns) throw new Error(eIns.message);
-        }
         const contributoAnno = Object.fromEntries(i.contributi.map(c => [c.anno, c.contributo]));
-        for (const r of righe.filter(r => r.animale_id === i.rip.id)) {
-          const v = contributoAnno[r.anno] || 0;
-          if (round2(r.quota_scaricata_su_figli) !== v) await supabase.from("ci_costo_animale_annuale").update({ quota_scaricata_su_figli: v }).eq("id", r.id);
-        }
-        if (i.uscito) usciti.push({ rip: i.rip, residuoId, residuo: i.residuo, annoUscita: i.annoUscita, dataUscita: i.dataUscita,
+        pianoRiproduttori.push({
+          animale_id: i.rip.id,
+          valori: {
+            specie: i.rip.specie, costo_acquisto: i.partenza, costi_crescita_preriproduttiva: i.crescita, valore_realizzo_stimato: i.realizzo,
+            residuo_totale: i.residuoTotale, residuo_rimanente: i.residuo, vita_produttiva_attesa_anni: i.vita, vita_produttiva_personalizzata: i.personalizzata,
+            anno_inizio_riproduzione: i.primo,
+          },
+          contributi: i.contributi.map(c => ({ anno: c.anno, contributo: c.contributo, figli: c.figliPropri,
+            quota_per_figlio: perAnno[`${i.rip.specie}|${c.anno}`]?.costo_nascita_per_nato || 0 })),
+          quote_scaricate: righe.filter(r => r.animale_id === i.rip.id && round2(r.quota_scaricata_su_figli) !== (contributoAnno[r.anno] || 0))
+            .map(r => ({ id: r.id, v: contributoAnno[r.anno] || 0 })),
+        });
+        if (i.uscito) usciti.push({ rip: i.rip, residuo: i.residuo, annoUscita: i.annoUscita, dataUscita: i.dataUscita,
           figli: i.haFigli ? i.figli : [], unitaFiglie: i.haFigli ? i.unitaFiglie : [],
           realizzoStimato: round2(Math.min(i.realizzo, i.partenza + i.crescita)), realizzoReale: realeDi(i.rip, i.rec || {}) });
       }
 
-      // 3) Riepilogo della mandria per anno
-      {
-        // Versione 232: si cancellano solo gli anni appena ricalcolati (fino all'anno scelto).
-        // Prima si cancellavano tutti gli anni: elaborando un anno senza nati (es. il 2019) il
-        // riepilogo degli anni successivi spariva.
-        const { error: eDel } = await supabase.from("ci_costo_nascita_mandria").delete().lte("anno", anno);
-        if (eDel) throw new Error(eDel.message);
-        if (mandria.length) {
-          const { error: eIns } = await supabase.from("ci_costo_nascita_mandria").insert(mandria);
-          if (eIns) throw new Error(eIns.message);
-        }
-      }
-
+      // 3) Costo rimasto dei riproduttori usciti (solo calcolo)
       setAvanzamento("Costo rimasto dei riproduttori usciti");
-      const esitoUscite = await distribuisciResiduiUscita({ usciti, tuttiAnimali: tutti, tutteUnita: tutteUnita || [], mappaLottiPerId });
+      const esitoUscite = pianoUscite({ usciti, tuttiAnimali: tutti, tutteUnita: tutteUnita || [], mappaLottiPerId, righeCosto: righe });
 
-      alert(`✓ Calcolo fatto fino al ${anno}: ${elaborati} riproduttori, costo di nascita assegnato a ${figliAggiornati} nati.` +
-        (natiSenzaRiga ? `\n⚠️ ${natiSenzaRiga} nati non hanno ancora il costo dell'anno di nascita (rifare prima il Report Costi di quell'anno): non hanno ricevuto il costo di nascita.` : "") +
-        esitoUscite);
+      // 4) Salvataggio unico: tutto o niente
+      setAvanzamento("Salvataggio nel database (tutto insieme)");
+      const { data: esito, error: eSalva } = await supabase.rpc("ci_salva_riproduttori", {
+        p_anno: anno,
+        p_piano: { nascita: pianoNascita, app: pianoApp, riproduttori: pianoRiproduttori, mandria,
+          uscite: esitoUscite.esiti, quote_uscita: esitoUscite.quoteUscita },
+      });
+      if (eSalva) throw new Error(eSalva.message);
+
+      setMessaggio({ tipo: "ok", testo:
+        `✓ Calcolo fatto e salvato fino al ${anno}: ${esito?.riproduttori ?? info.length} riproduttori, costo di nascita assegnato a ${figliAggiornati} nati.` +
+        (natiSenzaRiga ? ` ⚠️ ${natiSenzaRiga} nati non hanno ancora il costo dell'anno di nascita (rifare prima il Report Costi di quell'anno): non hanno ricevuto il costo di nascita.` : "") +
+        (esitoUscite.testo ? ` ${esitoUscite.testo}` : "") });
       await caricaMandria();
       caricaElenco();
     } catch (err) {
-      alert(`⚠️ Errore nell'elaborazione:\n\n${err.message}`);
+      setMessaggio({ tipo: "errore", testo: `⚠️ Non salvato. ${err.message}` });
     }
     setElaborando(false);
     setAvanzamento(null);
@@ -618,7 +596,7 @@ export default function ReportRiproduttori() {
             <input type="number" value={anno} onChange={e => setAnno(parseInt(e.target.value))}
               style={{ padding: "7px 10px", borderRadius: 6, border: `1.5px solid ${C.border}`, fontSize: 13, width: 100 }} />
           </div>
-          <button onClick={elabora} disabled={elaborando}
+          <button onClick={chiediElaborazione} disabled={elaborando}
             style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
             {elaborando ? "Elaborazione..." : "🐄 Calcola e scarica sui figli"}
           </button>
@@ -628,6 +606,23 @@ export default function ReportRiproduttori() {
             </div>
           )}
         </div>
+        {anomalieDaConfermare > 0 && !elaborando && (
+          <div style={{ marginTop: 12, background: "#FFF9E6", border: `1.5px solid ${C.accent}`, borderRadius: 8, padding: 12, fontSize: 13, color: C.text }}>
+            ⚠️ Ci sono {anomalieDaConfermare} anomalie ancora da decidere nel «Registro Controlli». Alcune possono cambiare i costi (capi senza prezzo, date di uscita, suinetti mancanti). Vuoi calcolare lo stesso?
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <button onClick={avviaDopoConferma} style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 6, padding: "6px 14px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Sì, calcola lo stesso</button>
+              <button onClick={() => setAnomalieDaConfermare(0)} style={{ background: "#fff", color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "6px 14px", fontSize: 12, cursor: "pointer" }}>No, prima le anomalie</button>
+            </div>
+          </div>
+        )}
+        {messaggio && !elaborando && (
+          <div style={{ marginTop: 12, borderRadius: 8, padding: 12, fontSize: 13, whiteSpace: "pre-wrap",
+            background: messaggio.tipo === "ok" ? "#EAF6EC" : messaggio.tipo === "avviso" ? "#FFF9E6" : "#FDECEC",
+            border: `1.5px solid ${messaggio.tipo === "ok" ? "#2E7D32" : messaggio.tipo === "avviso" ? C.accent : "#C62828"}`, color: C.text }}>
+            {messaggio.testo}
+            <button onClick={() => setMessaggio(null)} style={{ marginLeft: 10, background: "none", border: "none", color: C.muted, cursor: "pointer", fontSize: 12 }}>chiudi</button>
+          </div>
+        )}
       </div>
 
       {mandria && mandria.length > 0 && <TabellaMandria mandria={mandria} />}

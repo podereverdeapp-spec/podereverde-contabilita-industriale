@@ -372,13 +372,17 @@ export default function QuandoMacellare() {
   const [prezzi, setPrezzi] = useState({});
   const [proposti, setProposti] = useState({});
   const [avviso, setAvviso] = useState(null);
+  // Versione 419: se il Report Riproduttori non è aggiornato, il costo di nascita dei nati è vecchio: niente semaforo, fascia migliore né confronto
+  const [riproduttoriVecchi, setRiproduttoriVecchi] = useState(null);
   const [mortalita, setMortalita] = useState({ perAnno: new Map(), media: 0 });
 
   useEffect(() => {
     (async () => {
       try {
-        const [b, p, st] = await Promise.all([caricaDatiBase(), prezziDaFatture(new Date().getFullYear()), statoCalcoli().catch(() => null)]);
-        setBase(b); setProposti(p); setAvviso(testoAvvisoCalcoli(st));
+        const [b, p, st] = await Promise.all([caricaDatiBase(), prezziDaFatture(new Date().getFullYear()), statoCalcoli().catch(() => ({ illeggibile: true }))]);
+        // se lo stato dei calcoli non si legge, per prudenza si fa come se i Riproduttori fossero vecchi
+        setBase(b); setProposti(p); setAvviso(st?.illeggibile ? "" : testoAvvisoCalcoli(st));
+        setRiproduttoriVecchi(st?.illeggibile ? ["non è stato possibile leggere lo stato dei calcoli: riaprire la pagina"] : st?.riproduttori?.daRifare ? (st.riproduttori.motivi || []) : null);
         setPrezzi(Object.fromEntries(Object.entries(p).map(([s, v]) => [s, v ? Number(v.prezzo).toFixed(2).replace(".", ",") : ""])));
         // mortalità dei suinetti per anno del parto, dai lotti nati in azienda (per la vista Simulazione)
         const { data: lotti } = await supabase.from("lotti_suini").select("data_parto, nati_totali, nati_morti, tipo_provenienza").eq("tipo_provenienza", "nato");
@@ -488,19 +492,26 @@ export default function QuandoMacellare() {
       {!base && !errore && <p>Caricamento dei capi e dei costi…</p>}
       {base && !usciti.length && <div style={scheda}>{nomeSpecie}: nessun capo da macello uscito con età, peso della carcassa e costi salvati. I pesi della carcassa vanno inseriti nell'app.</div>}
 
-      {base && usciti.length > 0 && vista === "tutti" && (
+      {base && riproduttoriVecchi && (
+        <div style={{ ...scheda, background: "#FDECEC", borderColor: "#C62828", fontSize: 13.5, lineHeight: 1.55 }}>
+          <b style={{ color: "#C62828" }}>⛔ Prima aggiorna i costi dei riproduttori.</b> Il costo di nascita dei nati viene dal Report Riproduttori, che non è aggiornato
+          {riproduttoriVecchi.length ? ` (${riproduttoriVecchi.join("; ")})` : ""}. Finché non si rifà, semaforo, fascia migliore e confronto tra nati in azienda e comprati
+          non si mostrano: sarebbero calcolati su costi vecchi. Vada in «Report Riproduttori» e prema «Calcola e scarica sui figli»; prima, se la pagina lo chiede, ricalcoli e salvi gli anni nel Report Costi.
+        </div>
+      )}
+      {base && !riproduttoriVecchi && usciti.length > 0 && vista === "tutti" && (
         <div style={scheda}><Gruppo titolo={`${nomeSpecie}, nati in azienda e comprati insieme`} fasce={gruppi.tutti} prezzo={prezzo} scala={scala} /></div>
       )}
-      {base && usciti.length > 0 && vista === "provenienza" && (
+      {base && !riproduttoriVecchi && usciti.length > 0 && vista === "provenienza" && (
         <div style={{ ...scheda, display: "flex", gap: 24, flexWrap: "wrap" }}>
           <Gruppo titolo={`${nomeSpecie} nati in azienda`} fasce={gruppi.nati} prezzo={prezzo} scala={scala} />
           <Gruppo titolo={`${nomeSpecie} comprati`} fasce={gruppi.comprati} prezzo={prezzo} scala={scala} />
         </div>
       )}
-      {base && usciti.length > 0 && vista === "simulazione" && (
+      {base && !riproduttoriVecchi && usciti.length > 0 && vista === "simulazione" && (
         <div style={scheda}><Simulazione base={base} specie={specie} nomeSpecie={nomeSpecie} prezzo={prezzo} usciti={usciti} mortalita={mortalita} /></div>
       )}
-      {base && vista === "stalla" && (
+      {base && !riproduttoriVecchi && vista === "stalla" && (
         <div style={scheda}>
           <div style={{ fontWeight: 800, color: C.primary, fontSize: 15, marginBottom: 4 }}>{nomeSpecie} da macello in stalla oggi: {inStalla.length}</div>
           <p style={{ fontSize: 12.5, color: C.muted, marginTop: 0 }}>Il semaforo confronta l'età del capo con la fascia più conveniente del suo gruppo (nati in azienda o comprati), al prezzo scelto. Prima i capi oltre la fascia, poi quelli pronti. Se al prezzo scelto il gruppo perde a ogni età, il semaforo è arancione e indica la fascia che perde meno («meno peggio»): uscire lì limita la perdita, non dà un guadagno.</p>
