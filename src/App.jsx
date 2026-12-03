@@ -119,6 +119,7 @@ import IstruzioniAnimali from "./IstruzioniAnimali";
 import ReportAnalisi from "./ReportAnalisi";
 import ReportAnalisiColtivazioni from "./ReportAnalisiColtivazioni";
 import IstruzioniReportAnalisi from "./IstruzioniReportAnalisi";
+import GlossarioReport from "./GlossarioReport"; // versione 421: Glossario dei report (testo approvato dal Dott. Bizzarri il 03/12/2026 ore 15:17)
 // Versione 240: Attenzione Variazione Prezzi e Famiglie di Prodotto
 import VariazionePrezzi from "./VariazionePrezzi";
 import FamiglieProdotto from "./FamiglieProdotto";
@@ -184,6 +185,7 @@ const MENU = [
   // Versione 239: Report di Analisi (cosa va, cosa non va, cause e interventi), richiesti il 09/10/2026
   { tipo: "cartella", id: "cart-report-analisi", label: "Report di Analisi", icon: "🧭", contenuto: [
     { tipo: "voce", id: "istr-report-analisi", label: "Istruzioni", icon: "📖" },
+    { tipo: "voce", id: "glossario-report", label: "Glossario dei report", icon: "🔤" }, // versione 421
     { tipo: "voce", id: "analisi-suini", label: "Suini", icon: "🐖" },
     { tipo: "voce", id: "analisi-bovini", label: "Bovini", icon: "🐄" },
     { tipo: "voce", id: "analisi-ovini", label: "Ovini", icon: "🐑" },
@@ -669,7 +671,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 420</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 421</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -949,6 +951,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-costi" && <DocumentoIstruzioni doc={ISTRUZIONI_GENERALI_ANALISI_COSTI} />}
         {tab === "istr-break-even" && <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />}
         {tab === "istr-report-analisi" && <IstruzioniReportAnalisi />}
+        {tab === "glossario-report" && <GlossarioReport />}
         {tab === "analisi-suini" && <ReportAnalisi key="suino" specie="suino" />}
         {tab === "analisi-bovini" && <ReportAnalisi key="bovino" specie="bovino" />}
         {tab === "analisi-ovini" && <ReportAnalisi key="ovino" specie="ovino" />}
