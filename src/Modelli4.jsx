@@ -3,11 +3,13 @@ import { C } from "./style";
 import { supabase } from "./supabase";
 import { fetchAllPages } from "./parsingUtils";
 import { esportaExcel } from "./esportaExcel";
+import { UltimoGiroPostino, CopiaNelCloud, CaricaDaSmistare } from "./Modelli4Cloud"; // versione 417
 
 // Modelli 4 → Elenco dei Modelli 4
 // SOLA LETTURA dell'archivio dei modelli 4 tenuto dall'app Podere Verde (tabelle
 // modelli4_documenti e modelli4_capi, PDF nel bucket privato «modelli4»). L'archivio si
-// aggiorna da solo ogni ora dalle mail di Stefano Cortesi. Qui non si scrive niente.
+// aggiorna da solo ogni ora dalle mail di Stefano Cortesi. Versione 417: due sole scritture, con i tasti
+// «☁️ Copia nel cloud (N)» e «📥 Carica da MODELLI 4 DA SMISTARE» (Modelli4Cloud.jsx); le regole sono nel database.
 // Regole concordate: le uscite di Podere Verde sono solo tipo_movimento = 'Uscita da
 // Podere Verde'; un documento si identifica con numero + codice di controllo; i numeri
 // emessi due volte si segnalano e non si decide quale versione vale.
@@ -33,7 +35,7 @@ const dataRif = d => d.data_uscita || d.data_documento || "";
 const urlMail = id => `https://mail.google.com/mail/?authuser=filippobizz4@gmail.com#all/${id}`;
 const etichettaCapo = c => (c.matricola && !c.matricola.startsWith("Marchio")) ? c.matricola : `${c.matricola || "Insieme"}${c.riferimento_insieme ? ` — insieme ${c.riferimento_insieme}` : ""}`;
 
-export default function Modelli4() {
+export default function Modelli4({ apriCarico = false, onCambiato }) {
   const [documenti, setDocumenti] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errore, setErrore] = useState(null);
@@ -44,6 +46,18 @@ export default function Modelli4() {
   const [testo, setTesto] = useState("");
   const [aperti, setAperti] = useState(() => new Set());
   const [apertura, setApertura] = useState(null);
+  // versione 417: copia nel cloud e carico a mano
+  const [pannello, setPannello] = useState(apriCarico ? "carica" : null);
+  const [daCopiare, setDaCopiare] = useState(null);
+  const [ricarica, setRicarica] = useState(0);
+  // ricontrollo indipendente (difetto 10): i tasti si vedono solo a chi può scrivere i Modelli 4, e mentre una copia
+  // o un carico è in corso nessun tasto chiude il riquadro
+  const [puoScrivere, setPuoScrivere] = useState(false);
+  const [occupato, setOccupato] = useState(false);
+  useEffect(() => { supabase.rpc("modelli4_puo_scrivere").then(({ data, error }) => setPuoScrivere(!error && data === true)); }, []);
+  useEffect(() => { if (apriCarico && !occupato) setPannello("carica"); }, [apriCarico]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { supabase.rpc("modelli4_conta_da_copiare").then(({ data, error }) => setDaCopiare(error ? null : Number(data) || 0)); }, [ricarica]);
+  const fatto = () => { setRicarica(n => n + 1); onCambiato && onCambiato(); };
 
   useEffect(() => {
     (async () => {
@@ -56,7 +70,7 @@ export default function Modelli4() {
       } catch (err) { setErrore(err.message); }
       setLoading(false);
     })();
-  }, []);
+  }, [ricarica]);
 
   // Numeri emessi due volte con codice di controllo diverso (stessa specie)
   const doppi = useMemo(() => {
@@ -140,14 +154,30 @@ export default function Modelli4() {
     <div style={{ padding: 20, maxWidth: 1400, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <h1 style={{ color: C.primary, fontSize: 24, marginBottom: 4 }}>Elenco dei Modelli 4</h1>
-        <button onClick={esporta} disabled={!visibili.length}
-          style={{ background: C.green, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700 }}>
-          📥 Esporta Excel
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {puoScrivere && <>
+          <button onClick={() => setPannello(p => p === "copia" ? null : "copia")} disabled={pannello === "carica" || occupato}
+            style={{ background: daCopiare ? "#D4880F" : C.primary, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700 }}>
+            ☁️ Copia nel cloud ({daCopiare ?? "?"})
+          </button>
+          <button onClick={() => setPannello(p => p === "carica" ? null : "carica")} disabled={pannello === "copia" || occupato}
+            style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700 }}>
+            📥 Carica da MODELLI 4 DA SMISTARE
+          </button>
+          </>}
+          <button onClick={esporta} disabled={!visibili.length}
+            style={{ background: C.green, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700 }}>
+            📥 Esporta Excel
+          </button>
+        </div>
       </div>
+      {puoScrivere && <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>«Copia nel cloud» e «Carica da MODELLI 4 DA SMISTARE»: scelga la cartella MODELLI 4 dentro 00.DATI PROGRAMMA CONTABILITA' INDUSTRIALE (solo dal computer, con Chrome o Edge).</div>}
+      <UltimoGiroPostino key={`giro-${ricarica}`} />
+      {pannello === "copia" && <CopiaNelCloud onChiudi={() => setPannello(null)} onFatto={fatto} onOccupato={setOccupato} />}
+      {pannello === "carica" && <CaricaDaSmistare onChiudi={() => setPannello(null)} onFatto={fatto} onOccupato={setOccupato} />}
       <p style={{ color: C.muted, marginTop: 0, marginBottom: 16, fontSize: 13, lineHeight: 1.5 }}>
         L'archivio dei modelli 4 (documenti di accompagnamento della Banca Dati Nazionale) tenuto dall'app Podere Verde: {documenti.length} documenti{anni.length ? ` dal ${anni[anni.length - 1]} a oggi` : ""}.
-        Si aggiorna da solo ogni ora con le mail di Stefano Cortesi. Sola consultazione: «Apri il PDF» mostra il documento originale; cliccando su una riga si vedono i capi.
+        Si aggiorna da solo ogni ora con le mail di Stefano Cortesi; quelli arrivati in altro modo si caricano da «MODELLI 4 DA SMISTARE». «Apri il PDF» mostra il documento originale; cliccando su una riga si vedono i capi.
       </p>
       {errore && <div style={{ color: C.red, marginBottom: 12, fontSize: 13 }}>⚠️ {errore}</div>}
 

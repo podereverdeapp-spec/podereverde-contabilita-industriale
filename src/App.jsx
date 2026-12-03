@@ -132,6 +132,7 @@ import Modelli4 from "./Modelli4";
 import IstruzioniModelli4 from "./IstruzioniModelli4";
 import Modelli4Chiusure from "./Modelli4Chiusure"; // versione 349
 import { contaModelli4Aperti } from "./anomalieEsterne"; // versione 349
+import { leggiStatoPostino, segnaVisto, URL_SCRIPT } from "./modelli4Cloud"; // versione 417
 import FattureCompetenza from "./FattureCompetenza";
 import UsciteDaFatturare from "./UsciteDaFatturare";
 import PreparaFatture from "./PreparaFatture";
@@ -585,6 +586,30 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // Versione 349: modelli 4 non chiusi con la fattura (anomalie «M4» aperte, per colore)
   const [modelli4Aperti, setModelli4Aperti] = useState({ rosso: 0, arancione: 0, azzurro: 0, totale: 0 });
   useEffect(() => { contaModelli4Aperti().then(setModelli4Aperti); }, [tab]);
+  // Versione 417: segno del postino dei modelli 4 (striscia rossa dopo 2 ore senza giro), PDF rifiutati (striscia arancione
+  // finché qualcuno preme «Visto» o «Lo carico a mano») e PDF da copiare in «MODELLI 4\anno» sul cloud.
+  const [statoPostino, setStatoPostino] = useState(null);
+  const [apriCaricoM4, setApriCaricoM4] = useState(0);
+  // ricontrollo indipendente del 03/12 sera (difetto 2): uscendo dall'Elenco il «Lo carico a mano» si dimentica,
+  // così rientrando il pannello «Carica» non si riapre da solo
+  useEffect(() => { if (tab !== "modelli4-elenco") setApriCaricoM4(0); }, [tab]);
+  const [vistoM4, setVistoM4] = useState({ inCorso: false, errore: null });
+  const aggiornaPostino = () => leggiStatoPostino().then(setStatoPostino);
+  useEffect(() => { // ricontrollo indipendente (difetto 13): anche ogni 5 minuti, non solo al cambio di pagina
+    aggiornaPostino();
+    const timer = setInterval(aggiornaPostino, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function vistoPostino(come) {
+    if (!statoPostino?.rifiutati) return;
+    setVistoM4({ inCorso: true, errore: null });
+    try {
+      await segnaVisto(statoPostino.rifiutati.giro.id, come);
+      setVistoM4({ inCorso: false, errore: null });
+      if (come === "lo carico a mano") { setApriCaricoM4(n => n + 1); vaiA("modelli4-elenco"); }
+      aggiornaPostino();
+    } catch (e) { setVistoM4({ inCorso: false, errore: e?.message || String(e) }); }
+  }
   // Versione 363: F24 da pagare (scaduti o entro 7 giorni) e F24 da caricare dalla cartella FISCALE, per chi ha la parte «4. Carica F24»
   const vedeF24 = puo("consulta-f24") || puo("f24-arrivati");
   const { avvisi: avvisiF24, numero: numeroF24 } = useAvvisiF24(vedeF24, tab);
@@ -671,7 +696,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 421</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 417</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -802,6 +827,43 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
             <span style={{ textDecoration: "underline", fontWeight: 800 }}>Vai ai Modelli 4 →</span>
           </div>
         )}
+        {/* Versione 417: postino dei modelli 4 */}
+        {statoPostino && !statoPostino.errore && statoPostino.fermo && !statoPostino.maiArrivato && (puo("modelli4-elenco") || puo("modelli4-chiusure")) && (
+          <div style={{ background: "#C0392B", color: "#fff", padding: "10px 20px", fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            ⚠️ Il postino dei modelli 4 non gira dalle ore {new Date(statoPostino.ultimoGiro.ricevuto_il).toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: i modelli 4 di Cortesi non entrano nel programma.
+            {utente?.email === "filippobizz4@gmail.com"
+              ? <span style={{ fontWeight: 400 }}><a href={URL_SCRIPT} target="_blank" rel="noopener noreferrer" style={{ color: "#fff", fontWeight: 800, textDecoration: "underline" }}>Apri lo script →</a> 1) premere «Esegui» su attivaOgniOra; 2) se Google lo chiede, autorizzare; 3) aspettare il giro dopo: la striscia sparisce.</span>
+              : <span style={{ fontWeight: 400 }}>Avvisa il Dott. Bizzarri: solo lui può riavviare il postino.</span>}
+            {tab !== "modelli4-elenco" && puo("modelli4-elenco") && <span onClick={() => vaiA("modelli4-elenco")} style={{ textDecoration: "underline", fontWeight: 800, cursor: "pointer" }}>Vai ai Modelli 4 →</span>}
+          </div>
+        )}
+        {statoPostino && !statoPostino.errore && statoPostino.rifiutati && (puo("modelli4-elenco") || puo("modelli4-chiusure")) && (
+          <div style={{ background: "#FFF1DC", color: "#7A4A00", borderBottom: "2px solid #D4880F", padding: "10px 20px", fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            📮 Il postino ha trovato {statoPostino.rifiutati.n === 1 ? "1 PDF" : `${statoPostino.rifiutati.n} PDF`} che non è riuscito a caricare{statoPostino.rifiutati.file.length ? `: ${[...new Set(statoPostino.rifiutati.file.map(f => f.file_nome).filter(Boolean))].slice(0, 5).join(", ")}` : ""}.
+            {puo("modelli4-elenco") && <>
+              <button disabled={vistoM4.inCorso} onClick={() => vistoPostino("non è un modello 4")} style={{ background: "#7A4A00", color: "#fff", border: "none", borderRadius: 6, padding: "4px 10px", fontWeight: 700, cursor: "pointer" }}>Visto: non è un modello 4</button>
+              <button disabled={vistoM4.inCorso} onClick={() => vistoPostino("lo carico a mano")} style={{ background: "#D4880F", color: "#fff", border: "none", borderRadius: 6, padding: "4px 10px", fontWeight: 700, cursor: "pointer" }}>Lo carico a mano</button>
+            </>}
+            {vistoM4.errore && <span style={{ color: "#C0392B" }}>Non salvato: {vistoM4.errore}</span>}
+          </div>
+        )}
+        {statoPostino && !statoPostino.errore && statoPostino.daCopiare > 0 && tab !== "modelli4-elenco" && puo("modelli4-elenco") && (
+          <div onClick={() => vaiA("modelli4-elenco")}
+            style={{ background: "#FFF1DC", color: "#7A4A00", borderBottom: "2px solid #D4880F", padding: "9px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            ☁️ {statoPostino.daCopiare === 1 ? "1 PDF del postino da copiare" : `${statoPostino.daCopiare} PDF del postino da copiare`} in MODELLI 4 sul cloud.
+            <span style={{ textDecoration: "underline", fontWeight: 800 }}>Vai ai Modelli 4 →</span>
+          </div>
+        )}
+        {statoPostino && !statoPostino.errore && statoPostino.maiArrivato && (puo("modelli4-elenco") || puo("modelli4-chiusure")) && (
+          <div style={{ background: "#FFF4D6", borderBottom: "2px solid #D4A017", color: "#6B5200", padding: "8px 20px", fontSize: 13 }}>
+            📮 Il postino dei modelli 4 non ha ancora lasciato il segno: il primo arriva entro un'ora dall'aggiornamento dello script di Google.
+          </div>
+        )}
+        {statoPostino?.errore && (puo("modelli4-elenco") || puo("modelli4-chiusure")) && (
+          <div style={{ background: "#FFF4D6", borderBottom: "2px solid #D4A017", color: "#6B5200", padding: "8px 20px", fontSize: 13 }}>
+            ⚠️ Non riesco a controllare il postino dei modelli 4 ({statoPostino.errore}).
+          </div>
+        )}
         {modelli4Aperti.errore && puo("modelli4-chiusure") && (
           <div style={{ background: "#FFF4D6", borderBottom: "2px solid #D4A017", color: "#6B5200", padding: "8px 20px", fontSize: 13 }}>
             ⚠️ Non riesco a leggere gli allarmi dei Modelli 4 ({modelli4Aperti.errore}): aprire «Modelli 4 → Modelli 4: chiusi e non chiusi».
@@ -841,7 +903,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="420" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="417" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
@@ -971,7 +1033,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "altre-nuova" && <NuovaFatturaLibera onNavigate={vaiA} />}
         {tab === "altre-emesse" && <FattureEmesse tipo="altre_fatturazioni" />}
         {tab === "fatture-competenza" && <FattureCompetenza />}
-        {tab === "modelli4-elenco" && <Modelli4 />}
+        {tab === "modelli4-elenco" && <Modelli4 apriCarico={apriCaricoM4} onCambiato={aggiornaPostino} />}
         {tab === "modelli4-chiusure" && <Modelli4Chiusure />}
         {tab === "modelli4-altri" && <AltriDocumentiCortesi />}
         {tab === "colt-fatture-elenco" && <FattureColtivazioneElenco />}

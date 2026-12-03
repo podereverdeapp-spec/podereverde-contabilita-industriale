@@ -95,6 +95,19 @@ export function righeAvvisi(d) {
   if (m4.totale > 0 && puo("modelli4-chiusure")) aggiungi({ chiave: "modelli4", stato: m4.rosso > 0 ? "Da gestire" : "Da verificare", icona: "strati", titolo: "Modelli 4 da chiudere", dettaglio: [m4.rosso ? `${m4.rosso} del 2026` : "", m4.azzurro ? `${m4.azzurro} ${m4.azzurro === 1 ? "scambio" : "scambi"}` : "", m4.arancione ? `${m4.arancione} anni precedenti` : ""].filter(Boolean).join(" · "), tasto: "Vai ai Modelli 4", pagina: "modelli4-chiusure" });
   if (m4.errore && puo("modelli4-chiusure")) aggiungi({ chiave: "modelli4-errore", stato: "Da verificare", icona: "strati", titolo: "Allarmi dei Modelli 4 non leggibili", dettaglio: String(m4.errore), tasto: "Vai ai Modelli 4", pagina: "modelli4-chiusure" });
 
+  // 7-bis. postino dei modelli 4 (versione 417): stesse regole delle strisce in alto
+  const sp = d.statoPostino;
+  const vedeM4 = puo("modelli4-elenco") || puo("modelli4-chiusure");
+  const paginaM4 = puo("modelli4-elenco") ? "modelli4-elenco" : "modelli4-chiusure";
+  if (sp && vedeM4) {
+    if (sp.errore) aggiungi({ chiave: "postino-errore", stato: "Da verificare", icona: "strati", titolo: "Postino dei modelli 4 non controllabile", dettaglio: String(sp.errore), tasto: "Vai ai Modelli 4", pagina: paginaM4 });
+    else {
+      if (sp.fermo && !sp.maiArrivato) aggiungi({ chiave: "postino-fermo", stato: "Da gestire", icona: "triangolo", titolo: "Postino dei modelli 4 fermo", dettaglio: `nessun giro da più di 2 ore: i modelli 4 di Cortesi non entrano`, tasto: "Vai ai Modelli 4", pagina: paginaM4 });
+      if (sp.rifiutati) aggiungi({ chiave: "postino-rifiutati", stato: "Da verificare", icona: "strati", titolo: piu(sp.rifiutati.n, "1 PDF rifiutato dal postino", "N PDF rifiutati dal postino"), dettaglio: "da guardare: non è un modello 4 oppure va caricato a mano", tasto: "Vai ai Modelli 4", pagina: paginaM4 });
+      if (sp.daCopiare > 0 && puo("modelli4-elenco")) aggiungi({ chiave: "modelli4-cloud", stato: "Da gestire", icona: "strati", titolo: piu(sp.daCopiare, "1 PDF del postino da copiare", "N PDF del postino da copiare"), dettaglio: "in MODELLI 4 sul cloud", tasto: "Copia nel cloud", pagina: "modelli4-elenco" });
+    }
+  }
+
   // 8. capi usciti da fatturare
   if (d.daFatturare > 0 && puo("fatt-animali-da-fatturare")) aggiungi({ chiave: "da-fatturare", stato: "Da gestire", icona: "capo", titolo: piu(d.daFatturare, "1 capo uscito da fatturare", "N capi usciti da fatturare"), dettaglio: "", tasto: "Uscite da fatturare", pagina: "fatt-animali-da-fatturare" });
 
