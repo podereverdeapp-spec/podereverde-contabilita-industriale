@@ -170,6 +170,8 @@ import RegistroModifiche from "./RegistroModifiche";
 import AccessoProgramma, { useSessione, esci, useAccesso, SchermataAttesa } from "./AccessoProgramma";
 import { eseguiControlli, contaAnomalieAperte } from "./controlliRegistri";
 import { statoCalcoli, testoAvvisoCalcoli } from "./statoCalcoli";
+// versione 423: le pagine dei Report di analisi, dove la fascia arancione dei costi non compare (c'è la riga in cima al report)
+const PAGINE_REPORT_ANALISI = ["analisi-suini", "analisi-bovini", "analisi-ovini", "analisi-break-even"]; // versione 423b: solo le pagine che hanno la riga dei costi
 import { C, FONT } from "./style";
 import { supabase } from "./supabase"; // versione 337: conteggio delle richieste di accesso
 
@@ -576,7 +578,11 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // cambiati dati che entrano nei costi (fatture, costi diretti, cespiti, animali…)
   const [avvisoCalcoli, setAvvisoCalcoli] = useState(null);
   const [statoDeiCalcoli, setStatoDeiCalcoli] = useState(null); // versione 412: gli anni da ricalcolare, per la Home
-  useEffect(() => { statoCalcoli().then(st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); }).catch(() => { setStatoDeiCalcoli(null); setAvvisoCalcoli(null); }); }, [tab]);
+  // versione 423: «lettura non riuscita» distinta da «non ancora letto» (decisioni del 03/12/2026 ore 12:35 e 12:43: riga «Da verificare»)
+  const [erroreStatoCalcoli, setErroreStatoCalcoli] = useState(false);
+  useEffect(() => { statoCalcoli().then(st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); setErroreStatoCalcoli(false); }).catch(() => { setStatoDeiCalcoli(null); setAvvisoCalcoli(null); setErroreStatoCalcoli(true); }); }, [tab]);
+  // versione 423: i dati della riga «Costi da ricalcolare» in cima ai Report di analisi
+  const costiPerReport = { stato: statoDeiCalcoli, errore: erroreStatoCalcoli, puoCosti: puo("costi"), vaiA };
   // Versione 320: alimenti acquistati senza composizione (avviso finché lo stato non è «Ricevuta»)
   const [senzaComposizione, setSenzaComposizione] = useState(0);
   useEffect(() => { contaAlimentiSenzaComposizione().then(setSenzaComposizione); }, [tab]);
@@ -696,7 +702,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 422</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 423</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -869,7 +875,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
             ⚠️ Non riesco a leggere gli allarmi dei Modelli 4 ({modelli4Aperti.errore}): aprire «Modelli 4 → Modelli 4: chiusi e non chiusi».
           </div>
         )}
-        {avvisoCalcoli && tab !== "costi" && puo("costi") && (
+        {avvisoCalcoli && tab !== "costi" && !PAGINE_REPORT_ANALISI.includes(tab) && puo("costi") && ( /* versione 423: non nelle pagine dei Report di analisi (decisione del 03/12/2026 ore 12:19, «A») */
           <div onClick={() => vaiA("costi")}
             style={{ background: "#FFF1DC", borderBottom: "2px solid #D4880F", color: "#7A4A00", padding: "9px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             🔄 {avvisoCalcoli}
@@ -903,7 +909,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="417" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="423" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
@@ -1014,10 +1020,10 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-break-even" && <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />}
         {tab === "istr-report-analisi" && <IstruzioniReportAnalisi />}
         {tab === "glossario-report" && <GlossarioReport />}
-        {tab === "analisi-suini" && <ReportAnalisi key="suino" specie="suino" />}
-        {tab === "analisi-bovini" && <ReportAnalisi key="bovino" specie="bovino" />}
-        {tab === "analisi-ovini" && <ReportAnalisi key="ovino" specie="ovino" />}
-        {tab === "analisi-break-even" && <ReportBreakEven onNavigate={vaiA} />}
+        {tab === "analisi-suini" && <ReportAnalisi key="suino" specie="suino" costi={costiPerReport} />}
+        {tab === "analisi-bovini" && <ReportAnalisi key="bovino" specie="bovino" costi={costiPerReport} />}
+        {tab === "analisi-ovini" && <ReportAnalisi key="ovino" specie="ovino" costi={costiPerReport} />}
+        {tab === "analisi-break-even" && <ReportBreakEven onNavigate={vaiA} costi={costiPerReport} />}
         {tab === "analisi-coltivazioni" && <ReportAnalisiColtivazioni />}
         {tab === "istr-studi" && <IstruzioniStudi />}
         {tab === "istr-coltivazioni" && <IstruzioniColtivazioni />}
