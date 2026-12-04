@@ -12,8 +12,11 @@
 // «Può cambiare il titolario» (scelte 1–6 del 02/12, giro approvato alle 16:31). Le classi nuove nascono spente (scelta 4 C):
 // PROMEMORIA della seconda versione (pagina di caricamento comune) scritto accanto a ogni classe spenta creata con la 418.
 // Versione 428 (Tenente, 04/12/2026): riquadro «Copiare i documenti dal cloud nel programma» (CopiaDalCloud.jsx) per chi gestisce i conti.
+// Versione 430 (Tenente, 04/12/2026): la classe 02 TERRENI E IMMOBILI è operativa (ArchivioTerreni.jsx; giro approvato alle 13:46 e 14:01);
+// descrizione della classe 02 (decisione 13:03), cartella «01 COMPRAVENDITE» (12:48), frase dell'esempio (13:07).
 import React, { useEffect, useMemo, useState } from "react";
 import ArchivioSocieta from "./ArchivioSocieta";
+import ArchivioTerreni from "./ArchivioTerreni"; // versione 430
 import CopiaDalCloud from "./CopiaDalCloud"; // versione 428
 import { RigaAvviso, ALTEZZA_RIGA } from "./Home";
 import { leggiTitolario, classiDi, puoCambiareTitolario, creaClasse, rinominaNelDatabase, togliNelDatabase, nomeCartellaPulito, prossimoNumero, cartellaSimile, browserAdatto, creaNelCloud, vuotaNelCloud, rinominaNelCloud, togliDalCloud } from "./archivioSocieta";
@@ -30,8 +33,8 @@ export const CLASSI = [
   { n: "00", nome: "DA CLASSIFICARE", cosa: "Documenti arrivati e non ancora messi nella classe giusta.", icona: "📥" },
   { n: "01", nome: "SOCIETA'", cosa: "Atto costitutivo e statuto, soci e quote, assemblee, amministratori e procure, bilanci approvati, Camera di Commercio, marchi.", icona: "🏛️",
     sotto: ["01 ATTO COSTITUTIVO E STATUTO", "02 SOCI E QUOTE", "03 ASSEMBLEE DEI SOCI", "04 AMMINISTRATORI E PROCURE", "05 BILANCI", "06 CAMERA DI COMMERCIO E PARTITA IVA", "07 MARCHI", "08 LIBRI SOCIALI", "09 STATISTICHE E CENSIMENTI", "10 FINANZIAMENTI SOCI", "11 PARTECIPAZIONI IN ALTRE SOCIETA'"] }, // versione 415: la 11 creata il 01/12 (decisioni 17:24 e 17:33)
-  { n: "02", nome: "TERRENI E IMMOBILI", cosa: "Compravendite; affitti, disponibilità e comodati; certificati di destinazione urbanistica; mappe e particelle.", icona: "🏡",
-    sotto: ["COMPRAVENDITE"] },
+  { n: "02", nome: "TERRENI E IMMOBILI", cosa: "Compravendite; certificati di destinazione urbanistica; mappe e particelle (affitti, locazioni e comodati: classe 14).", icona: "🏡",
+    sotto: ["01 COMPRAVENDITE"] }, // versione 430: descrizione decisa il 04/12 alle 13:03; cartella rinominata alle 13:07
   { n: "03", nome: "AGEA, PAC E CONTRIBUTI", cosa: "Fascicolo aziendale, domanda unica, domande PSR, titoli PAC, comunicazioni ed esiti.", icona: "🌾" },
   { n: "04", nome: "ALLEVAMENTO", cosa: "Anagrafe e modelli 4, libri genealogici, veterinario e ricette, trasporto animali, benessere.", icona: "🐄" },
   { n: "05", nome: "BIOLOGICO E CERTIFICAZIONI", cosa: "Organismo di controllo, notifiche, certificati, disciplinari dei consorzi.", icona: "🍃" },
@@ -61,13 +64,13 @@ const PER_CAPIRE = [
     "Qui si conservano e si consultano i documenti che provano un diritto, un obbligo o un fatto di Podere Verde: atti, contratti, verbali, certificati, comunicazioni degli enti.",
     "I documenti sono divisi in classi (il titolario: 14 di partenza, se ne aggiungono con «➕ Nuova classe»). Si apre una classe e si vedono le sue cartelle.",
     "«Ricerca intelligente» e «Carica un documento» si costruiscono alla fine, quando tutte le classi saranno pronte.",
-    "La classe 01 SOCIETA' è operativa: si consultano e si aprono i documenti, chi gestisce i conti li aggiunge. La classe 02 mostra le sue cartelle; le altre sono da costruire.",
+    "Le classi 01 SOCIETA' e 02 TERRENI E IMMOBILI sono operative: si consultano e si aprono i documenti, chi gestisce i conti li aggiunge. Nella 02 ogni compravendita è una pratica con le sue 10 fasi. Le altre classi sono da costruire.",
   ]},
   { id: "titolario", titolo: "Il titolario", icona: "🗂️", titolario: true },
   { id: "archivio-contabilita", titolo: "Archivio o contabilità", icona: "⚖️", testo: [
     "Va in CONTABILITÀ il documento che genera un costo, un ricavo o un movimento di denaro: fatture, ricevute di pagamento, F24, estratti conto, buste paga, quote pagate.",
     "Va in ARCHIVIO il documento che prova un diritto, un obbligo o un fatto: atto, contratto, verbale, certificato, comunicazione.",
-    "Esempio: il rogito di un terreno va in archivio (02 TERRENI E IMMOBILI); l'assegno o il bonifico che lo paga va in contabilità.",
+    "Esempio: il rogito di un terreno va in archivio (02 TERRENI E IMMOBILI); l'assegno o il bonifico che lo paga va in contabilità; nella pratica di compravendita ne resta una copia, come prova del pagamento.",
   ]},
 ];
 
@@ -293,7 +296,12 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore 
           <ArchivioSocieta key={giro} gestore={gestore} puoSoci={puoSoci} vaiA={vaiA} apriSubito={sottoDaAprire} onTorna={() => { setClasse(null); setSottoDaAprire(null); }} onCambiato={onCambiato} />
         </Scheda>
       )}
-      {classe && classe.n !== "01" && (
+      {classe && classe.n === "02" && (
+        <Scheda style={{ marginTop: 10, padding: "14px 18px" }}>
+          <ArchivioTerreni key={giro} gestore={gestore} onTorna={() => setClasse(null)} onCambiato={onCambiato} />
+        </Scheda>
+      )}
+      {classe && classe.n !== "01" && classe.n !== "02" && (
         <Scheda style={{ marginTop: 10, padding: "14px 18px" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
             <b style={{ flex: 1, fontSize: 14 }}>{classe.icona} {classe.n} {classe.nome}</b>

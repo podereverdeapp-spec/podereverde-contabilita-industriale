@@ -4,6 +4,7 @@
 // 11:25 «ok» al testo e al giro, 11:31 scelta «B» (si copia solo nelle cartelle registrate nel programma; il resto si elenca con il motivo).
 // Il cloud si legge soltanto: nessun file viene scritto, spostato o cancellato. Le regole sono nel database (ci_archivio_registra, SQL 428).
 // Seconda stesura dopo il ricontrollo indipendente: resoconto che torna con il numero dei file nel cloud (difetti 2 e 3), avviso sul percorso (4), testo sulle cartelle non registrate (14).
+// Versione 430 (Tenente, 04/12/2026): le cartelle che il browser non legge si contano a parte (riquadro giallo), non come file del cloud.
 import React, { useState } from "react";
 import { browserAdatto, leggiTitolario, documentiNelProgramma, riconosciScelta, leggiPerCopia, riepilogoPerCartella, copiaTutti, NOME_ARCHIVIO } from "./archivioSocieta";
 
@@ -54,7 +55,8 @@ export default function CopiaDalCloud({ gestore, onCambiato }) {
   if (!gestore) return null;
   const tabella = stato ? riepilogoPerCartella(stato.file) : [];
   const tot = tabella.reduce((t, r) => ({ nelCloud: t.nelCloud + r.nelCloud, gia: t.gia + r.gia, daCopiare: t.daCopiare + r.daCopiare, scartati: t.scartati + r.scartati }), { nelCloud: 0, gia: 0, daCopiare: 0, scartati: 0 });
-  const scartatiLettura = stato ? stato.file.filter(f => f.stato === "scartato") : [];
+  const scartatiLettura = stato ? stato.file.filter(f => f.stato === "scartato" && !f.cartellaNonLetta) : [];
+  const cartelleNonLette = stato ? stato.file.filter(f => f.cartellaNonLetta) : [];   // versione 430: cartelle che il browser non legge, contate a parte
   const esiti = copia?.esiti || [];
   const copiati = esiti.filter(e => e.esito === "copiato"), giaPresenti = esiti.filter(e => e.esito === "già presente"), scartatiCopia = esiti.filter(e => e.esito === "scartato");
   const giaPrima = stato ? stato.file.filter(f => f.stato === "già nel programma") : [];
@@ -93,6 +95,7 @@ export default function CopiaDalCloud({ gestore, onCambiato }) {
                   <tr style={{ fontWeight: 700 }}><td style={cella}>Totale</td><td style={cella}>{tot.nelCloud}</td><td style={cella}>{tot.gia}</td><td style={cella}>{tot.daCopiare}</td><td style={cella}>{tot.scartati}</td></tr>
                 </tbody>
               </table>
+              {cartelleNonLette.length > 0 && <div role="alert" style={{ marginTop: 6, background: "#FFF8E1", border: "1px solid #F2D48A", borderRadius: 8, padding: "6px 10px" }}>⚠️ <b>{cartelleNonLette.length} {cartelleNonLette.length === 1 ? "cartella non letta" : "cartelle non lette"} dal browser</b>: i file che contengono non sono nei conteggi e non si copiano. Di solito il percorso supera i 260 caratteri di Windows: accorciare i nomi sul computer e rileggere.<ul style={{ margin: "4px 0", paddingLeft: 18 }}>{cartelleNonLette.map(f => <li key={f.gruppo + f.percorso}>{f.gruppo} › {f.percorso.replace(/\\?\(cartella non letta\)$/, "")}</li>)}</ul></div>}
               {scartatiLettura.length > 0 && (
                 <details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer", color: S.grigio }}>Perché {scartatiLettura.length} file non si copiano</summary>
                   <ul style={{ margin: "6px 0", paddingLeft: 18, maxHeight: 220, overflowY: "auto" }}>
@@ -114,7 +117,7 @@ export default function CopiaDalCloud({ gestore, onCambiato }) {
 
           {copia?.fine && (
             <div style={{ marginTop: 10, background: S.verdeChiaro, border: `1px solid ${S.verde}`, borderRadius: 10, padding: "10px 12px" }}>
-              <b>Resoconto{copia.fermata ? " (fermato prima della fine)" : ""}:</b> file nel cloud {tot.nelCloud} = già nel programma prima della copia {giaPrima.length} + copiati ora {copiati.length} + trovati già presenti durante la copia {giaPresenti.length} + non copiati per un errore {scartatiCopia.length} + non si copiano (motivi nella tabella) {scartatiLettura.length}{nonFatti ? ` + non ancora copiati (copia fermata) ${nonFatti}` : ""}. Il cloud non è stato toccato.
+              <b>Resoconto{copia.fermata ? " (fermato prima della fine)" : ""}:</b> file nel cloud {tot.nelCloud} = già nel programma prima della copia {giaPrima.length} + copiati ora {copiati.length} + trovati già presenti durante la copia {giaPresenti.length} + non copiati per un errore {scartatiCopia.length} + non si copiano (motivi nella tabella) {scartatiLettura.length}{nonFatti ? ` + non ancora copiati (copia fermata) ${nonFatti}` : ""}. {cartelleNonLette.length ? ` Più ${cartelleNonLette.length} ${cartelleNonLette.length === 1 ? "cartella non letta" : "cartelle non lette"} dal browser, con i file dentro non contati.` : ""} Il cloud non è stato toccato.
               {giaPresenti.length > 0 && <details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer" }}>Già presenti nel programma ({giaPresenti.length})</summary><ul style={{ margin: "6px 0", paddingLeft: 18 }}>{giaPresenti.map(e => <li key={e.gruppo + e.percorso}>{e.percorso} → già nel programma come {e.dove}</li>)}</ul></details>}
               {scartatiCopia.length > 0 && <details open style={{ marginTop: 6 }}><summary style={{ cursor: "pointer", color: S.rosso }}>Scartati ({scartatiCopia.length})</summary><ul style={{ margin: "6px 0", paddingLeft: 18 }}>{scartatiCopia.map(e => <li key={e.gruppo + e.percorso}>{e.percorso}: {e.motivo}</li>)}</ul></details>}
               <div style={{ marginTop: 6 }}><button style={pulsante(false)} onClick={() => { setStato(null); setCopia(null); }}>Fatto</button></div>

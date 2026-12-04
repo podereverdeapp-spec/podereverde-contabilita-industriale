@@ -297,7 +297,8 @@ export async function aggiungiDocumento(radice, { sottocartella, interna, nome, 
 
 // copia nel programma (mai sostituita: se c'è già con la stessa impronta va bene, è lo stesso contenuto), rilettura, registro
 // versione 428: con la classe (ci_archivio_registra a 8 parametri, SQL della 428)
-async function copiaERegistra({ classe = "01", sottocartella, percorso, titolo, data, byte, impronta, est }) {
+// versione 430: esportata, la usa anche la classe 02 (archivioTerreni.js)
+export async function copiaERegistra({ classe = "01", sottocartella, percorso, titolo, data, byte, impronta, est }) {
   const nome = percorso.split("\\").pop();
   const file = `${impronta}.${est}`;
   const tipo = tipoFile(nome);
@@ -333,7 +334,7 @@ const mb = n => (n / 1048576).toLocaleString("it-IT", { minimumFractionDigits: 2
 export function erroreFileInItaliano(e) {
   const n = e?.name || "";
   if (n === "NotReadableError") return "il file non si legge: forse è aperto in un altro programma (Word, Excel…). Chiuderlo e scegliere di nuovo la cartella";
-  if (n === "NotFoundError") return "il file non c'è più: è stato spostato o cancellato dopo la lettura. Scegliere di nuovo la cartella";
+  if (n === "NotFoundError") return "il browser non trova il file: o il percorso supera i 260 caratteri che Windows accetta (accorciare sul computer il nome del file o delle cartelle), o il file è stato spostato o cancellato dopo la lettura (scegliere di nuovo la cartella)";
   if (n === "NotAllowedError" || n === "SecurityError") return "Chrome non dà il permesso di leggere il file. Scegliere di nuovo la cartella e premere «Visualizza file»";
   return String(e?.message || e);
 }
@@ -368,9 +369,13 @@ export async function leggiPerCopia(h, scelta, titolario, documenti) {
   const oggi = oggiRoma();
   async function tutti(dir, strada) {   // tutti i file sotto una cartella, a qualunque profondità
     const l = [];
-    for await (const [n, x] of dir.entries()) {
-      if (x.kind === "directory") l.push(...await tutti(x, [...strada, n]));
-      else if (x.kind === "file") l.push({ nome: n, strada, handle: x });
+    try {
+      for await (const [n, x] of dir.entries()) {
+        if (x.kind === "directory") l.push(...await tutti(x, [...strada, n]));
+        else if (x.kind === "file") l.push({ nome: n, strada, handle: x });
+      }
+    } catch (e) {   // versione 430: una cartella che il browser non legge (percorso troppo lungo) non ferma la lettura delle altre
+      l.push({ nome: "(cartella non letta)", strada, handle: null, erroreCartella: e });
     }
     return l;
   }
@@ -378,6 +383,9 @@ export async function leggiPerCopia(h, scelta, titolario, documenti) {
     const r = { ...base, nome: f.nome, byte: 0, handle: f.handle, data: dataDalNome(f.nome) };
     let file = null;
     if (!r.stato && FILE_DI_WINDOWS(f.nome)) { r.stato = "scartato"; r.motivo = "file di Windows, non è un documento"; }
+    if (f.erroreCartella) { r.stato = "scartato"; r.cartellaNonLetta = true; r.motivo = "cartella non letta dal browser (i file che contiene non sono contati e non si copiano): " + erroreFileInItaliano(f.erroreCartella); out.push(r); return; }
+    // ricontrollo del 04/12, secondo giro, difetto 6: un file già registrato con lo stesso percorso è «già nel programma» anche se il browser non lo legge
+    if (!r.stato && giaPercorso.has(`${r.classe}|${r.percorso.toUpperCase()}`)) { r.stato = "già nel programma"; out.push(r); return; }
     try { file = await f.handle.getFile(); r.byte = file.size; }
     catch (e) { if (!r.stato) { r.stato = "scartato"; r.motivo = erroreFileInItaliano(e); } }
     if (!r.stato) {
@@ -409,9 +417,16 @@ export async function leggiPerCopia(h, scelta, titolario, documenti) {
     if (c.classe === "01" && nomeSotto === "10 FINANZIAMENTI SOCI") return scarta(dir, [nomeSotto], base, "i documenti di 10 FINANZIAMENTI SOCI si caricano da «Rapporti con i soci»");
     for (const f of await tutti(dir, [nomeSotto])) await aggiungi(f, { ...base, percorso: [...f.strada, f.nome].join("\\") });
   }
+  // ricontrollo del 04/12, secondo giro, difetto 3: una classe o l'archivio che il browser non legge non ferma tutta la copia
+  async function voci(dir, strada, base) {
+    const l = [];
+    try { for await (const v of dir.entries()) l.push(v); }
+    catch (e) { await aggiungi({ nome: "(cartella non letta)", strada, handle: null, erroreCartella: e }, { ...base, percorso: [...strada, "(cartella non letta)"].join("\\") }); }
+    return l;
+  }
   async function classe(dir, c) {
     const registrate = sottoDellaClasse(titolario, c.classe).map(r => r.nome_cartella);
-    for await (const [n, x] of dir.entries()) {
+    for (const [n, x] of await voci(dir, [], { classe: c.classe, nomeClasse: c.nome_cartella, gruppo: c.nome_cartella, sottocartella: null })) {
       const base = { classe: c.classe, nomeClasse: c.nome_cartella };
       if (x.kind === "file") { await aggiungi({ nome: n, strada: [], handle: x }, { ...base, gruppo: `${c.nome_cartella} › file fuori dalle cartelle`, sottocartella: null, percorso: n, stato: "scartato", motivo: "file messo nella classe fuori da una cartella" }); continue; }
       if (x.kind !== "directory") continue;
@@ -423,7 +438,7 @@ export async function leggiPerCopia(h, scelta, titolario, documenti) {
   if (scelta.livello === "sottocartella") await sottocartella(h, classi.find(c => c.classe === scelta.classe), scelta.sottocartella);
   else if (scelta.livello === "classe") await classe(h, classi.find(c => c.classe === scelta.classe));
   else {
-    for await (const [n, x] of h.entries()) {
+    for (const [n, x] of await voci(h, [], { classe: null, nomeClasse: null, gruppo: NOME_ARCHIVIO, sottocartella: null })) {
       const c = classi.find(r => r.nome_cartella === n);
       if (x.kind === "file") { await aggiungi({ nome: n, strada: [], handle: x }, { classe: null, nomeClasse: null, gruppo: `${NOME_ARCHIVIO} › file fuori dalle classi`, sottocartella: null, percorso: n, stato: "scartato", motivo: "file messo nell'archivio fuori da una classe" }); continue; }
       if (x.kind !== "directory") continue;
@@ -438,7 +453,8 @@ export async function leggiPerCopia(h, scelta, titolario, documenti) {
 export function riepilogoPerCartella(file) {
   const m = new Map();
   for (const f of file) {
-    const r = m.get(f.gruppo) || { gruppo: f.gruppo, nelCloud: 0, gia: 0, daCopiare: 0, scartati: 0 };
+    const r = m.get(f.gruppo) || { gruppo: f.gruppo, nelCloud: 0, gia: 0, daCopiare: 0, scartati: 0, cartelleNonLette: 0 };
+    if (f.cartellaNonLetta) { r.cartelleNonLette++; m.set(f.gruppo, r); continue; }   // secondo giro, difetto 2: una cartella non letta non è un file
     r.nelCloud++; if (f.stato === "già nel programma") r.gia++; else if (f.stato === "da copiare") r.daCopiare++; else r.scartati++;
     m.set(f.gruppo, r);
   }
