@@ -4,6 +4,9 @@
 // Decisione 16:15 «b»: l'originale resta nella cartella del cloud «01 SOCIETA'»; il programma ne tiene una copia identica
 // nell'archivio privato «archivio» (nome = impronta MD5), come gli estratti conto (365) e i documenti dei soci (408).
 // Nella cartella del cloud si scrive con scriviVerificato (cartellaBanche.js): copia provvisoria, rilettura, impronta, mai sovrascrivere.
+// Versione 428 (Tenente, 04/12/2026): copia dal cloud di tutto l'archivio, di una classe o di una sua cartella, con la classe giusta
+// (decisioni del Dott. Bizzarri delle 11:14, 11:16, 11:21; giro approvato alle 11:25; scelta «B» alle 11:31: si copia solo nelle
+// cartelle registrate nel programma, il resto è elencato con il motivo). Il cloud si legge soltanto, non si cambia niente.
 import { supabase } from "./supabase";
 import { md5 } from "./md5";
 import { leggiByte, scriviVerificato, esiste, browserAdatto, permesso, cartella, nomeNonAccettato } from "./cartellaBanche";
@@ -136,7 +139,7 @@ export function dataDalNome(nome) {
 export function controllaCartellaSocieta(h) {
   if (!h) return "Cartella non scelta.";
   if (String(h.name || "").trim().toUpperCase() !== NOME_CARTELLA.toUpperCase())
-    return `Hai scelto «${h.name}». Va scelta la cartella «${NOME_CARTELLA}», dentro «00.ARCHIVIO DOCUMENTI AZIENDALI»: un clic su di lei, senza entrarci, poi «Seleziona cartella». Non ho letto né scritto niente.`;
+    return `Hai scelto «${h.name}». Va scelta la cartella «${NOME_CARTELLA}»: nella finestra di Windows si apre Z: → SOCIETA → SOCIETA' AGRICOLA PODERE VERDE A R.L → 00.ARCHIVIO DOCUMENTI AZIENDALI, si fa un clic su «${NOME_CARTELLA}» senza aprirla, poi «Seleziona cartella». Non ho letto né scritto niente.`;
   return null;
 }
 const DB = "podereverde-archivio", STORE = "cartelle", CHIAVE = "01 SOCIETA";
@@ -184,8 +187,11 @@ export async function leggiCartella(radice) {
 }
 
 // ── Documenti registrati nel programma ─────────────────────────────────────────────────────────────
-export async function documentiNelProgramma() {
-  const { data, error } = await supabase.from("ci_archivio_documenti").select("id, sottocartella, percorso, nome, titolo, data_documento, impronta, file, byte, caricato_il").order("percorso");
+// versione 428: con la classe (la pagina della classe 01 legge solo i suoi; la copia dal cloud li legge tutti)
+export async function documentiNelProgramma(classe = null) {
+  let q = supabase.from("ci_archivio_documenti").select("id, classe, sottocartella, percorso, nome, titolo, data_documento, impronta, file, byte, caricato_il");
+  if (classe) q = q.eq("classe", classe);
+  const { data, error } = await q.order("percorso");
   if (error) throw new Error("documenti dell'Archivio non letti: " + error.message);
   return data || [];
 }
@@ -285,12 +291,13 @@ export async function aggiungiDocumento(radice, { sottocartella, interna, nome, 
   const w = await scriviVerificato(radice, percorso, byte);
   if (w.esito !== "Scritto") throw new Error(`nel cloud c'è già lo stesso documento: ${w.percorso}`);
   // 2 e 3. copia nel programma e registro
-  try { return await copiaERegistra({ sottocartella, percorso: w.percorso, titolo, data, byte, impronta, est }); }
+  try { return await copiaERegistra({ classe: "01", sottocartella, percorso: w.percorso, titolo, data, byte, impronta, est }); }
   catch (e) { throw new Error(`scritto nel cloud (${w.percorso}), ma ${e.message}. Il file nel cloud resta: si completa con «Copia nel programma» sulla sua riga.`); }
 }
 
 // copia nel programma (mai sostituita: se c'è già con la stessa impronta va bene, è lo stesso contenuto), rilettura, registro
-async function copiaERegistra({ sottocartella, percorso, titolo, data, byte, impronta, est }) {
+// versione 428: con la classe (ci_archivio_registra a 8 parametri, SQL della 428)
+async function copiaERegistra({ classe = "01", sottocartella, percorso, titolo, data, byte, impronta, est }) {
   const nome = percorso.split("\\").pop();
   const file = `${impronta}.${est}`;
   const tipo = tipoFile(nome);
@@ -298,7 +305,7 @@ async function copiaERegistra({ sottocartella, percorso, titolo, data, byte, imp
   if (error && !/exist|duplicate|409/i.test(`${error.message || ""} ${error.statusCode || ""} ${error.status || ""}`)) throw new Error(`la copia nel programma non è stata salvata: ${error.message}`);
   const riletta = await leggiCopia(file);
   if (!riletta) throw new Error("la copia nel programma non si rilegge identica");
-  const { data: r, error: e2 } = await supabase.rpc("ci_archivio_registra", { p_sottocartella: sottocartella, p_percorso: percorso, p_nome: nome, p_titolo: titolo || null, p_data: data || null, p_file: file, p_byte: byte.length });
+  const { data: r, error: e2 } = await supabase.rpc("ci_archivio_registra", { p_classe: classe, p_sottocartella: sottocartella, p_percorso: percorso, p_nome: nome, p_titolo: titolo || null, p_data: data || null, p_file: file, p_byte: byte.length });
   if (e2) throw new Error(`il documento non è stato registrato: ${e2.message}`);
   return { percorso, id: r?.id };
 }
@@ -311,7 +318,176 @@ export async function copiaNelProgramma(f, titolo = null, sottocartelle = SOTTOC
   const byte = new Uint8Array(await (await f.handle.getFile()).arrayBuffer());
   if (!byte.length) throw new Error("il file è vuoto");
   if (byte.length > LIMITE_BYTE) throw new Error(`il file pesa ${(byte.length / 1048576).toFixed(1)} MB: il limite è 25 MB`);
-  return copiaERegistra({ sottocartella: f.sottocartella, percorso: f.percorso, titolo, data: f.data || null, byte, impronta: md5(byte), est: estensione(f.nome) || "bin" });
+  return copiaERegistra({ classe: "01", sottocartella: f.sottocartella, percorso: f.percorso, titolo, data: f.data || null, byte, impronta: md5(byte), est: estensione(f.nome) || "bin" });
+}
+
+// ── Versione 428: «Copia tutti i documenti» dal cloud ──────────────────────────────────────────────
+// Seconda stesura dopo il ricontrollo indipendente (difetti 1, 3, 4, 6, 7, 8, 9, 10, 13, 16 corretti qui; secondo giro: B ed E).
+export const NOME_ARCHIVIO = "00.ARCHIVIO DOCUMENTI AZIENDALI";
+export const PERCORSO_ARCHIVIO = "Z:\\SOCIETA\\SOCIETA' AGRICOLA PODERE VERDE A R.L\\00.ARCHIVIO DOCUMENTI AZIENDALI";
+const FILE_DI_WINDOWS = n => /^(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(n) || n.startsWith("~$");
+const sottoDellaClasse = (titolario, classe) => (titolario || []).filter(r => r.livello === "sottocartella" && r.classe === classe && !r.tolta_il);
+const oggiRoma = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+const mb = n => (n / 1048576).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// i messaggi del browser sono in inglese: si traducono quelli che capitano con i file del cloud
+export function erroreFileInItaliano(e) {
+  const n = e?.name || "";
+  if (n === "NotReadableError") return "il file non si legge: forse è aperto in un altro programma (Word, Excel…). Chiuderlo e scegliere di nuovo la cartella";
+  if (n === "NotFoundError") return "il file non c'è più: è stato spostato o cancellato dopo la lettura. Scegliere di nuovo la cartella";
+  if (n === "NotAllowedError" || n === "SecurityError") return "Chrome non dà il permesso di leggere il file. Scegliere di nuovo la cartella e premere «Visualizza file»";
+  return String(e?.message || e);
+}
+
+// che cosa è stato scelto: tutto l'archivio, una classe o una cartella di una classe. Esito: { livello, classe, nomeClasse, sottocartella, testo } oppure { errore }
+// Il browser dà solo il nome della cartella scelta, non il percorso: la pagina lo dice e chiede di controllare che sia di Podere Verde.
+export async function riconosciScelta(h, titolario) {
+  const nome = String(h?.name || "").trim();
+  const classi = classiDi(titolario);
+  const nomeClasse = c => (classi.find(r => r.classe === c) || {}).nome_cartella || c;
+  if (nome.toUpperCase() === NOME_ARCHIVIO) {
+    const dentro = []; for await (const [n, x] of h.entries()) if (x.kind === "directory") dentro.push(n);
+    if (!classi.some(c => dentro.includes(c.nome_cartella))) return { errore: `Nella cartella «${nome}» scelta non c'è nessuna classe dell'archivio (per esempio «01 SOCIETA'»). Non ho letto niente.` };
+    return { livello: "archivio", testo: `tutto l'archivio («${NOME_ARCHIVIO}»)` };
+  }
+  const c = classi.find(r => r.nome_cartella === nome);
+  if (c) return { livello: "classe", classe: c.classe, nomeClasse: c.nome_cartella, testo: `la classe «${c.nome_cartella}»` };
+  const s = (titolario || []).filter(r => r.livello === "sottocartella" && !r.tolta_il && r.nome_cartella === nome && classi.some(k => k.classe === r.classe));
+  if (s.length === 1) return { livello: "sottocartella", classe: s[0].classe, nomeClasse: nomeClasse(s[0].classe), sottocartella: s[0].nome_cartella, testo: `la cartella «${s[0].nome_cartella}» della classe «${nomeClasse(s[0].classe)}»` };
+  if (s.length > 1) return { errore: `Una cartella «${nome}» c'è in più classi (${s.map(r => nomeClasse(r.classe)).join(", ")}): scegliere la classe invece della cartella. Non ho letto niente.` };
+  return { errore: `Hai scelto «${nome}», che non è una cartella dell'archivio registrata nel programma. Si sceglie «${NOME_ARCHIVIO}», oppure una sua classe (per esempio «01 SOCIETA'»), oppure una cartella di una classe (per esempio «02 SOCI E QUOTE»). Non ho letto niente.` };
+}
+
+// legge i file da copiare. Ogni file: { classe, nomeClasse, gruppo, sottocartella, percorso, nome, data, byte, impronta, handle, stato, motivo, dove }
+// stato: «da copiare», «già nel programma» (stesso percorso nella stessa classe, oppure stesso contenuto in qualunque classe), «scartato» (con il motivo).
+// Per i file che si possono copiare si legge il contenuto e si calcola l'impronta: così un file uguale a un documento già registrato non resta «da copiare».
+export async function leggiPerCopia(h, scelta, titolario, documenti) {
+  const out = [];
+  const classi = classiDi(titolario);
+  const giaPercorso = new Set((documenti || []).map(d => `${d.classe || "01"}|${d.percorso.toUpperCase()}`));
+  const perImpronta = new Map((documenti || []).map(d => [d.impronta, d]));
+  const oggi = oggiRoma();
+  async function tutti(dir, strada) {   // tutti i file sotto una cartella, a qualunque profondità
+    const l = [];
+    for await (const [n, x] of dir.entries()) {
+      if (x.kind === "directory") l.push(...await tutti(x, [...strada, n]));
+      else if (x.kind === "file") l.push({ nome: n, strada, handle: x });
+    }
+    return l;
+  }
+  async function aggiungi(f, base) {
+    const r = { ...base, nome: f.nome, byte: 0, handle: f.handle, data: dataDalNome(f.nome) };
+    let file = null;
+    if (!r.stato && FILE_DI_WINDOWS(f.nome)) { r.stato = "scartato"; r.motivo = "file di Windows, non è un documento"; }
+    try { file = await f.handle.getFile(); r.byte = file.size; }
+    catch (e) { if (!r.stato) { r.stato = "scartato"; r.motivo = erroreFileInItaliano(e); } }
+    if (!r.stato) {
+      const est = estensione(f.nome);
+      if (FILE_DI_WINDOWS(f.nome)) { r.stato = "scartato"; r.motivo = "file di Windows, non è un documento"; }
+      else if (/^PROVV \d+/.test(f.nome)) { r.stato = "scartato"; r.motivo = "copia provvisoria di una scrittura interrotta"; }
+      else if (f.nome !== f.nome.trim()) { r.stato = "scartato"; r.motivo = "il nome del file comincia o finisce con uno spazio: rinominarlo sul computer"; }
+      else if (!file.size) { r.stato = "scartato"; r.motivo = "file vuoto"; }
+      else if (file.size > LIMITE_BYTE) { r.stato = "scartato"; r.motivo = `pesa ${mb(file.size)} MB (${file.size.toLocaleString("it-IT")} byte): il limite è 25 MB (${LIMITE_BYTE.toLocaleString("it-IT")} byte)`; }
+      else if (!est || est.length < 2) { r.stato = "scartato"; r.motivo = "il nome non ha un'estensione (.pdf, .doc, .jpg…): il programma non sa che cosa sia"; }
+      else if (r.data && r.data > oggi) { r.stato = "scartato"; r.motivo = `la data nel nome (${r.data.split("-").reverse().join("/")}) è nel futuro: correggere il nome sul computer`; }
+      else if (giaPercorso.has(`${r.classe}|${r.percorso.toUpperCase()}`)) r.stato = "già nel programma";
+      else {
+        try {
+          const byte = new Uint8Array(await file.arrayBuffer());
+          r.impronta = md5(byte);
+          const gia = perImpronta.get(r.impronta);
+          if (gia) { r.stato = "già nel programma"; r.dove = `${gia.classe || "01"} › ${gia.percorso}`; }
+          else r.stato = "da copiare";
+        } catch (e) { r.stato = "scartato"; r.motivo = erroreFileInItaliano(e); }
+      }
+    }
+    out.push(r);
+  }
+  const scarta = async (dir, strada, base, motivo) => { for (const f of await tutti(dir, strada)) await aggiungi(f, { ...base, percorso: [...f.strada, f.nome].join("\\"), stato: "scartato", motivo }); };
+  async function sottocartella(dir, c, nomeSotto) {
+    const base = { classe: c.classe, nomeClasse: c.nome_cartella, sottocartella: nomeSotto, gruppo: `${c.nome_cartella} › ${nomeSotto}` };
+    if (!c.attiva) return scarta(dir, [nomeSotto], { ...base, sottocartella: null }, `la classe ${c.nome_cartella} non è ancora aperta nel programma`);
+    if (c.classe === "01" && nomeSotto === "10 FINANZIAMENTI SOCI") return scarta(dir, [nomeSotto], base, "i documenti di 10 FINANZIAMENTI SOCI si caricano da «Rapporti con i soci»");
+    for (const f of await tutti(dir, [nomeSotto])) await aggiungi(f, { ...base, percorso: [...f.strada, f.nome].join("\\") });
+  }
+  async function classe(dir, c) {
+    const registrate = sottoDellaClasse(titolario, c.classe).map(r => r.nome_cartella);
+    for await (const [n, x] of dir.entries()) {
+      const base = { classe: c.classe, nomeClasse: c.nome_cartella };
+      if (x.kind === "file") { await aggiungi({ nome: n, strada: [], handle: x }, { ...base, gruppo: `${c.nome_cartella} › file fuori dalle cartelle`, sottocartella: null, percorso: n, stato: "scartato", motivo: "file messo nella classe fuori da una cartella" }); continue; }
+      if (x.kind !== "directory") continue;
+      if (!c.attiva) { await scarta(x, [n], { ...base, gruppo: `${c.nome_cartella} › ${n}`, sottocartella: null }, `la classe ${c.nome_cartella} non è ancora aperta nel programma`); continue; }
+      if (registrate.includes(n)) await sottocartella(x, c, n);
+      else await scarta(x, [n], { ...base, gruppo: `${c.nome_cartella} › ${n}`, sottocartella: null }, `cartella non ancora registrata nel programma (classe ${c.nome_cartella})`);
+    }
+  }
+  if (scelta.livello === "sottocartella") await sottocartella(h, classi.find(c => c.classe === scelta.classe), scelta.sottocartella);
+  else if (scelta.livello === "classe") await classe(h, classi.find(c => c.classe === scelta.classe));
+  else {
+    for await (const [n, x] of h.entries()) {
+      const c = classi.find(r => r.nome_cartella === n);
+      if (x.kind === "file") { await aggiungi({ nome: n, strada: [], handle: x }, { classe: null, nomeClasse: null, gruppo: `${NOME_ARCHIVIO} › file fuori dalle classi`, sottocartella: null, percorso: n, stato: "scartato", motivo: "file messo nell'archivio fuori da una classe" }); continue; }
+      if (x.kind !== "directory") continue;
+      if (c) await classe(x, c);
+      else await scarta(x, [n], { classe: null, nomeClasse: n, gruppo: n, sottocartella: null }, "cartella che non è una classe registrata nel programma");
+    }
+  }
+  return out;
+}
+
+// tabella per cartella: { gruppo, nelCloud, gia, daCopiare, scartati }
+export function riepilogoPerCartella(file) {
+  const m = new Map();
+  for (const f of file) {
+    const r = m.get(f.gruppo) || { gruppo: f.gruppo, nelCloud: 0, gia: 0, daCopiare: 0, scartati: 0 };
+    r.nelCloud++; if (f.stato === "già nel programma") r.gia++; else if (f.stato === "da copiare") r.daCopiare++; else r.scartati++;
+    m.set(f.gruppo, r);
+  }
+  return [...m.values()].sort((a, b) => a.gruppo.localeCompare(b.gruppo));
+}
+
+// controlla, prima di copiare, che nel database ci sia la funzione della 428 (con la classe). Se manca (programma installato prima dell'SQL)
+// non si copia niente: altrimenti le copie resterebbero nel programma senza registrazione (ricontrollo indipendente, difetto 6).
+// Secondo giro del ricontrollo (difetto B): si parte solo se il database risponde «Classe non valida», cioè funzione presente e permesso dato.
+export async function controlloPrimaDiCopiare() {
+  const { error } = await supabase.rpc("ci_archivio_registra", { p_classe: "xx", p_sottocartella: null, p_percorso: null, p_nome: null, p_titolo: null, p_data: null, p_file: null, p_byte: null });
+  const t = `${error?.code || ""} ${error?.message || ""}`;
+  if (/Classe non valida/.test(t)) return null;
+  if (/PGRST202|Could not find the function/i.test(t)) return "nel database manca la parte nuova (lo SQL della versione 428): non ho copiato niente. Va lanciato prima lo SQL, poi il programma";
+  if (/Solo chi vede/.test(t)) return "il database dice che questo utente non può caricare documenti nell'Archivio (serve «gestisce i conti»): non ho copiato niente";
+  return `il database non ha risposto come doveva (${t.trim() || "nessuna risposta"}): non ho copiato niente. Riprovare tra poco`;
+}
+
+// copia uno per uno i file «da copiare». Stesso contenuto già nel programma (anche con altro nome o in altra cartella): non si copia.
+// onPasso(risultato, quanti fatti, totale); fermato() → true per fermarsi dopo il file in corso. Esito: elenco dei risultati.
+export async function copiaTutti(file, documenti, onPasso, fermato = () => false) {
+  const daFare = file.filter(f => f.stato === "da copiare");
+  if (daFare.length) { const no = await controlloPrimaDiCopiare(); if (no) throw new Error(no); }
+  const perImpronta = new Map((documenti || []).map(d => [d.impronta, d]));
+  const esiti = [];
+  for (const f of daFare) {
+    if (fermato()) break;
+    let esito;
+    try {
+      let byte;
+      try { byte = new Uint8Array(await (await f.handle.getFile()).arrayBuffer()); } catch (e) { throw new Error(erroreFileInItaliano(e)); }
+      const impronta = md5(byte);
+      if (byte.length !== f.byte || (f.impronta && impronta !== f.impronta)) throw new Error("il file è cambiato nel cloud mentre si copiava: scegliere di nuovo la cartella");
+      const gia = perImpronta.get(impronta);
+      if (gia) esito = { ...f, esito: "già presente", dove: `${gia.classe || "01"} › ${gia.percorso}` };
+      else {
+        await copiaERegistra({ classe: f.classe, sottocartella: f.sottocartella, percorso: f.percorso, titolo: null, data: f.data || null, byte, impronta, est: estensione(f.nome) || "bin" });
+        perImpronta.set(impronta, { classe: f.classe, percorso: f.percorso, impronta });
+        esito = { ...f, esito: "copiato" };
+      }
+    } catch (e) {
+      const m = String(e?.message || e);
+      if (/c'è già/.test(m)) esito = { ...f, esito: "già presente", dove: m.replace(/^.*c'è già:?\s*/, "") };
+      else esito = { ...f, esito: "scartato", motivo: m };
+    }
+    esiti.push(esito);
+    onPasso && onPasso(esito, esiti.length, daFare.length);
+  }
+  return esiti;
 }
 
 // ── Bilanci ────────────────────────────────────────────────────────────────────────────────────────

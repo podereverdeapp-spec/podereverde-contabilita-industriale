@@ -11,8 +11,10 @@
 // Versione 418 (Tenente, 02/12/2026): le classi si leggono dal database (ci_archivio_titolario); «➕ Nuova classe» per chi ha
 // «Può cambiare il titolario» (scelte 1–6 del 02/12, giro approvato alle 16:31). Le classi nuove nascono spente (scelta 4 C):
 // PROMEMORIA della seconda versione (pagina di caricamento comune) scritto accanto a ogni classe spenta creata con la 418.
+// Versione 428 (Tenente, 04/12/2026): riquadro «Copiare i documenti dal cloud nel programma» (CopiaDalCloud.jsx) per chi gestisce i conti.
 import React, { useEffect, useMemo, useState } from "react";
 import ArchivioSocieta from "./ArchivioSocieta";
+import CopiaDalCloud from "./CopiaDalCloud"; // versione 428
 import { RigaAvviso, ALTEZZA_RIGA } from "./Home";
 import { leggiTitolario, classiDi, puoCambiareTitolario, creaClasse, rinominaNelDatabase, togliNelDatabase, nomeCartellaPulito, prossimoNumero, cartellaSimile, browserAdatto, creaNelCloud, vuotaNelCloud, rinominaNelCloud, togliDalCloud } from "./archivioSocieta";
 
@@ -307,6 +309,9 @@ export default function ArchivioDocumenti({ onHome, sezioni = [], vaiA, gestore 
           <div style={{ fontSize: 11.5, color: S.grigio, marginTop: 10 }}>Si trovano in {CARTELLA_CLOUD}\{classe.n} {classe.nome}. L'apertura dei documenti dal programma arriva con le prossime versioni.</div>
         </Scheda>
       )}
+
+      {/* versione 428: copia dal cloud di tutto l'archivio o di una cartella */}
+      <CopiaDalCloud gestore={gestore} onCambiato={async () => { setGiro(g => g + 1); await onCambiato?.(); }} />
 
       {/* Avvisi */}
       {/* versione 415: «Avvisi operativi» come nella Home; una riga dei bilanci apre la sottocartella 05 BILANCI */}

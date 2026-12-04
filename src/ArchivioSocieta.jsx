@@ -8,6 +8,8 @@
 // Versione 418 (02/12/2026): sottocartelle lette dal titolario del database; «➕ Nuova sottocartella», «Correggi il nome», «Togli»
 // (giro approvato alle 16:31, claude/tenente_giro_cartelle_aggiungibili_02_12.md; scelte 1–6). Le 11 di partenza non si rinominano né si tolgono.
 // Versione 416 (03/12/2026): in 06, 02 e 04 la parte «visura camerale» (VisureSoci.jsx): leggi la visura, soci e quote, cariche, storia.
+// Versione 428 (04/12/2026): istruzione con il percorso intero (ordine delle 11:14); la pagina mostra i documenti della classe 01,
+// ma il controllo «contenuto già presente» di «Aggiungi documento» guarda i documenti di tutte le classi (ricontrollo indipendente, difetto 5).
 import React, { useEffect, useMemo, useState } from "react";
 import { md5 } from "./md5";
 import {
@@ -42,7 +44,8 @@ function Finestra({ titolo, onChiudi, children, larga }) {
 export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriSubito, onCambiato }) {
   const [radice, setRadice] = useState(null);
   const [elenco, setElenco] = useState([]);            // file della cartella del cloud
-  const [documenti, setDocumenti] = useState([]);      // documenti registrati nel programma
+  const [documenti, setDocumenti] = useState([]);      // documenti registrati nel programma (classe 01)
+  const [documentiTutti, setDocumentiTutti] = useState([]); // versione 428: tutte le classi, per non fare doppioni
   const [bilanci, setBilanci] = useState({ esercizi: [], documenti: [] });
   const [lettura, setLettura] = useState(false);
   const [errore, setErrore] = useState("");
@@ -64,7 +67,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
     const err = [];
     if (tit.status === "fulfilled") setTitolario(tit.value); else { setTitolario(titolarioDiRiserva()); err.push(`Titolario: ${tit.reason?.message} (si vedono le 11 sottocartelle di partenza)`); }
     setCartelleCloud(dirs.status === "fulfilled" ? dirs.value : null);
-    if (docs.status === "fulfilled") setDocumenti(docs.value); else err.push(`Documenti del programma: ${docs.reason?.message}`);
+    if (docs.status === "fulfilled") { setDocumentiTutti(docs.value); setDocumenti(docs.value.filter(d => (d.classe || "01") === "01")); } else err.push(`Documenti del programma: ${docs.reason?.message}`);
     if (bil.status === "fulfilled") setBilanci(bil.value); else err.push(`Bilanci: ${bil.reason?.message}`);
     if (el.status === "fulfilled") setElenco(el.value); else { setElenco([]); err.push(`Cartella del cloud non letta (${el.reason?.message}): si vedono solo i documenti copiati nel programma. Controllare che il disco del cloud sia collegato e premere «Aggiorna».`); }
     if (err.length) setErrore(err.join(" · "));
@@ -152,7 +155,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
         {browserAdatto() ? <button style={pulsante(false)} onClick={scegli}>{radice ? "Scegli di nuovo" : `Scegli «${NOME_CARTELLA}»`}</button> : <span style={{ color: S.rosso }}>Questo browser non apre le cartelle del computer: usare Chrome o Edge sul computer.</span>}
         <button style={pulsante(false)} onClick={() => rileggi()} disabled={lettura}>{lettura ? "Lettura…" : "Aggiorna"}</button>
       </div>
-      {!radice && browserAdatto() && <div style={{ fontSize: 12, color: S.grigio, marginTop: 4 }}>Si sceglie «{NOME_CARTELLA}» dentro «00.ARCHIVIO DOCUMENTI AZIENDALI»: un clic su di lei, senza entrarci, poi «Seleziona cartella».</div>}
+      {!radice && browserAdatto() && <div style={{ fontSize: 12, color: S.grigio, marginTop: 4 }}>Si sceglie la cartella «{NOME_CARTELLA}»: nella finestra di Windows aprire Z: → SOCIETA → SOCIETA' AGRICOLA PODERE VERDE A R.L → 00.ARCHIVIO DOCUMENTI AZIENDALI, cliccare una volta su «{NOME_CARTELLA}» senza aprirla e premere «Seleziona cartella». Per copiare tante cartelle insieme c'è «Copiare i documenti dal cloud nel programma» nella pagina dell'Archivio.</div>}
       {errore && <div role="alert" style={{ marginTop: 8, background: S.rossoChiaro, border: `1px solid ${S.rosso}`, borderRadius: 8, padding: "8px 12px", fontSize: 13, color: S.rosso }}>⚠️ {errore}</div>}
       {esito && <div role="status" style={{ marginTop: 8, background: S.verdeChiaro, border: `1px solid ${S.verde}`, borderRadius: 8, padding: "8px 12px", fontSize: 13, color: S.verde }}>✔ {esito}</div>}
 
@@ -222,7 +225,7 @@ export default function ArchivioSocieta({ gestore, puoSoci, vaiA, onTorna, apriS
       {cartellaMod && <FinestraCartella stato={cartellaMod} setStato={setCartellaMod} righe={righeSotto} tutteLeRighe={sottocartelleDi(titolario, "01", true)} radice={radice} documenti={documenti} puoTitolario={puoTitolario}
         onFatto={async (msg, nuovoNome, attenzione) => { setCartellaMod(null); await rileggi(); if (attenzione) setErrore(e => e ? `${msg} — ${e}` : msg); else setEsito(msg); if (nuovoNome !== undefined) setAperta(nuovoNome); onCambiato && onCambiato(); }} />}
 
-      {aggiungi && <ModuloAggiungi stato={aggiungi} setStato={setAggiungi} elenco={tutti} documenti={documenti} radice={radice} sotto={sotto} onRileggi={() => rileggi()}
+      {aggiungi && <ModuloAggiungi stato={aggiungi} setStato={setAggiungi} elenco={tutti} documenti={documentiTutti} radice={radice} sotto={sotto} onRileggi={() => rileggi()}
         onFatto={async (percorso) => { setAggiungi(null); setEsito(`Documento scritto nel cloud, copiato nel programma e registrato: ${percorso}`); await rileggi(); onCambiato && onCambiato(); }} />}
     </div>
   );
