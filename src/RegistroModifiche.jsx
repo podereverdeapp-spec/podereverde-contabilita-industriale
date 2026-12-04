@@ -9,6 +9,8 @@ import { supabase } from "./supabase";
 import { C } from "./style";
 import { esportaExcel } from "./esportaExcel";
 import { fetchAllPages } from "./parsingUtils";
+import Aiuto from "./Aiuto";
+import { AIUTI_ACCESSI_REGISTRO as AIUTI } from "./istruzioniAccessiRegistro";
 import { GRUPPI } from "./FatturePassive";
 
 const campo = { padding: "7px 9px", borderRadius: 6, border: `1.5px solid ${C.border}`, fontSize: 13 };
@@ -87,10 +89,11 @@ export default function RegistroModifiche() {
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
         <select value={filtri.tabella} onChange={e => setFiltri({ ...filtri, tabella: e.target.value })} style={campo}><option value="">Tutte le tabelle</option>{scelte.tabelle.map(t => <option key={t}>{t}</option>)}</select>
         <select value={filtri.persona} onChange={e => setFiltri({ ...filtri, persona: e.target.value })} style={campo}><option value="">Tutte le persone</option>{scelte.persone.map(p => <option key={p}>{p}</option>)}</select>
-        <input placeholder="Numero del record" value={filtri.riga} onChange={e => setFiltri({ ...filtri, riga: e.target.value })} onKeyDown={e => e.key === "Enter" && setRigaApplicata(filtri.riga.trim())} style={{ ...campo, width: 150 }} />
-        Dal <input type="date" value={filtri.dal} onChange={e => setFiltri({ ...filtri, dal: e.target.value })} style={campo} />
+        <input placeholder="Numero del record" value={filtri.riga} onChange={e => setFiltri({ ...filtri, riga: e.target.value })} onKeyDown={e => e.key === "Enter" && setRigaApplicata(filtri.riga.trim())} style={{ ...campo, width: 150 }} /><Aiuto testo={AIUTI.record} titolo="Numero del record" />
+        Dal <input type="date" value={filtri.dal} onChange={e => setFiltri({ ...filtri, dal: e.target.value })} style={campo} /><Aiuto testo={AIUTI.dal} titolo="Dal" />
         <button onClick={() => { if (filtri.riga.trim() !== rigaApplicata) setRigaApplicata(filtri.riga.trim()); else carica(); }} style={{ ...campo, background: C.primary, color: "#fff", fontWeight: 700, cursor: "pointer" }}>{caricando ? "…" : "Cerca"}</button>
-        <button onClick={esporta} disabled={!numero || !!esportando} style={{ ...campo, cursor: "pointer" }}>{esportando ? `Esportazione… ${esportando}` : "Esporta Excel"}</button>
+        <button onClick={esporta} disabled={!numero || !!esportando} style={{ ...campo, cursor: "pointer" }}>{esportando ? `Esportazione… ${esportando}` : "Esporta Excel"}</button><Aiuto testo={AIUTI.esporta} titolo="Esporta Excel" />
+        <span style={{ fontSize: 12, color: C.muted }}>Righe rosse<Aiuto testo={AIUTI.rosso} titolo="Righe rosse" /></span>
       </div>
       {errore && <div style={{ color: C.red, marginTop: 10, whiteSpace: "pre-wrap" }}>⚠️ {errore}</div>}
       {navigazione}

@@ -12,6 +12,9 @@
 // Prima ogni rilettura dal database rimetteva tutte le schede ai valori salvati. Ora una scheda prende i valori nuovi
 // del database solo se non ha modifiche in sospeso; se le ha, tiene le modifiche, prende i valori nuovi solo nei punti
 // non toccati e lo dice («tieni le mie» / «riprendi quelle del database»). Si salvano solo i punti cambiati.
+// Versione 431 (04/12/2026, ordine delle 14:10): piccoli «?» accanto ai punti difficili (Aiuto.jsx).
+import Aiuto from "./Aiuto";
+import { AIUTI_ACCESSI_REGISTRO as AIUTI } from "./istruzioniAccessiRegistro";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import { C, FONT } from "./style";
@@ -167,7 +170,7 @@ function SchedaPersona({ r, aut, elenco, io, admin, onSalvato, onModificheInSosp
           <b>⚠️ Nel frattempo qualcuno ha cambiato l'accesso di questa persona.</b> Le Sue modifiche non salvate sono rimaste; i punti che Lei non aveva toccato mostrano già i valori nuovi del database.
           {avviso.conflitti.length > 0 && <div style={{ marginTop: 4, fontWeight: 700 }}>Lei e l'altra persona avete cambiato in modo diverso: {avviso.conflitti.map(k => elenco.find(x => x.colonna === k)?.nome || k).join(", ")}. Se salva, vale la Sua scelta.</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-            <button onClick={() => setAvviso(null)} style={bot(false, C.primary)}>Tieni le mie modifiche</button>
+            <button onClick={() => setAvviso(null)} style={bot(false, C.primary)}>Tieni le mie modifiche</button><Aiuto testo={AIUTI.conflitto} />
             <button onClick={() => { setB(base); setAvviso(null); }} style={bot(false, "#7A4B00")}>Riprendi quelle del database</button>
           </div>
         </div>
@@ -185,14 +188,14 @@ function SchedaPersona({ r, aut, elenco, io, admin, onSalvato, onModificheInSosp
           {eAdmin && <div style={{ color: C.text }}>Entra sempre in tutto il programma. Non si modifica qui.</div>}
           {eIo && !eAdmin && <div style={{ color: C.text }}>È il Suo accesso: lo può cambiare solo il Dott. Filippo Bizzarri o un altro gestore degli accessi.</div>}
           {modificabile && <>
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>1. Può entrare?</div>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>1. Può entrare?<Aiuto testo={AIUTI.stato} /></div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
               <button onClick={() => setB(x => ({ ...x, stato: "Attivo" }))} style={bot(b.stato === "Attivo", COLORE_STATO.Attivo)}>✅ Sì, dai l'accesso</button>
               <button onClick={() => setB(x => ({ ...x, stato: "In attesa" }))} style={bot(b.stato === "In attesa", COLORE_STATO["In attesa"])}>⏳ Lascia in attesa</button>
               <button onClick={() => setB(x => ({ ...x, stato: "Bloccato" }))} style={bot(b.stato === "Bloccato", COLORE_STATO.Bloccato)}>⛔ Blocca</button>
             </div>
 
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>2. Che cosa può usare?</div>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>2. Che cosa può usare?<Aiuto testo={AIUTI.parti} /></div>
             <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, cursor: "pointer" }}>
               <input type="radio" checked={b.tutto} onChange={() => setB(x => ({ ...x, tutto: true }))} /> Tutto il programma (tranne le buste paga)
             </label>
@@ -211,7 +214,7 @@ function SchedaPersona({ r, aut, elenco, io, admin, onSalvato, onModificheInSosp
               <span><b>Costi del Lavoro (buste paga)</b> — sono dati riservati: si spunta sempre a parte, anche con «Tutto il programma».</span>
             </label>
 
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>3. Autorizzazioni speciali</div>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>3. Autorizzazioni speciali<Aiuto testo={AIUTI.autorizzazioni} /></div>
             <div style={{ color: C.muted, fontSize: 12.5, marginBottom: 6 }}>Si spuntano sempre a parte: «Tutto il programma» non le comprende. Valgono solo se la persona è «Attivo».</div>
             {elenco.filter(x => x.colonna in b.aut).map(x => (
               <label key={x.colonna} style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "#EEF5EF", border: "1px solid #A9C9B0", borderRadius: 8, padding: "8px 10px", marginBottom: 6, cursor: "pointer" }}>
@@ -221,7 +224,7 @@ function SchedaPersona({ r, aut, elenco, io, admin, onSalvato, onModificheInSosp
             ))}
             <div style={{ marginBottom: 14 }} />
 
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>4. Solo per il Dott. Bizzarri</div>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>4. Solo per il Dott. Bizzarri<Aiuto testo={AIUTI.bizzarri} /></div>
             {admin ? (
               <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
                 <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>

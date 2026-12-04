@@ -15,7 +15,7 @@ const FUNZIONI = [
   { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"], pagina: "controllo-prezzi" }, // versione 420: collegato (decisioni del 03/12/2026)
   { chiave: "contabilita", icona: "calendario", righe: ["Gestione", "contabilità"] },
   { chiave: "aziendale", icona: "palazzo", righe: ["Gestione", "aziendale"] },
-  { chiave: "accessi", icona: "scudo", righe: ["Accessi e"], piccola: "registro modifiche" },
+  { chiave: "accessi", icona: "scudo", righe: ["Accessi e"], piccola: "registro modifiche", pagina: "accessi-registro" }, // versione 431: collegato alla pagina a pulsanti della sezione (ordine del Dott. Bizzarri del 04/12/2026 ore 14:10)
   { chiave: "archivio", icona: "archivio", righe: ["Archivio documenti"], piccola: "e consultazione", pagina: "archivio-documenti" }, // versione 413: collegato (decisione delle 13:57)
 ];
 
