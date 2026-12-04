@@ -11,12 +11,19 @@ import { conteggioUnitaPerLotto, costoAcquistoUnitario, costoAnimale, righePerSo
 
 const ETICHETTE_SPECIE = { bovino: "Bovini", suino: "Suini", ovino: "Ovini" };
 
+// Versione 427 (Dott. Bizzarri 04/12/2026 ore 13:16, scelta «A»): anno e prezzi scritti a mano restano finché il
+// programma è aperto, anche tornando ai pulsanti del Break Even, come nelle altre pagine della voce.
+// Ricaricando la pagina o chiudendo il programma si torna all'anno proposto e ai prezzi registrati. Niente nel database.
+const ricordo = { anno: null, prezzi: {} };
+
 export default function PrezzoPareggio() {
-  const [anno, setAnno] = useState(new Date().getFullYear() - 1);
+  const [anno, setAnnoStato] = useState(ricordo.anno ?? new Date().getFullYear() - 1);
   const [dati, setDati] = useState(null);
   const [caricando, setCaricando] = useState(false);
   const [errore, setErrore] = useState(null);
-  const [prezzi, setPrezzi] = useState({});
+  const [prezzi, setPrezziStato] = useState(ricordo.prezzi);
+  const setAnno = v => { ricordo.anno = v; setAnnoStato(v); };
+  const setPrezzi = f => setPrezziStato(p => { const n = typeof f === "function" ? f(p) : f; ricordo.prezzi = n; return n; });
 
   useEffect(() => { carica(); }, [anno]);
 
@@ -89,7 +96,8 @@ export default function PrezzoPareggio() {
     <div style={{ padding: 20, maxWidth: 1100, margin: "0 auto" }}>
       <h1 style={{ color: C.primary, fontSize: 24, marginBottom: 4 }}>Prezzo di Pareggio</h1>
       <p style={{ color: C.muted, marginTop: 0, marginBottom: 16 }}>
-        Per ogni specie, gli animali da macello usciti nell'anno (macellati o venduti, con il peso della carcassa): quanto è costato in media un kg di carcassa — il prezzo sotto il quale si perde — da cosa è fatto il costo e cosa succede al prezzo di vendita scritto qui sotto.
+        {/* versione 427: spiegazione approvata dal Dott. Bizzarri il 04/12/2026 ore 12:30 */}
+        Che cosa ci è costato davvero un kg di carne. Per ogni specie e per l'anno scelto prende gli animali da macello usciti (macellati o venduti, con il peso della carcassa) e calcola quanto è costato in media un kg di carcassa, con tutti i costi, anche quelli fissi. È il prezzo minimo: chi vende sotto ci rimette. Sotto si vede di che cosa è fatto il costo; scrivendo un prezzo di vendita si vede quanto si guadagna o si perde per kg e in totale. Guarda il passato: per provare il futuro c'è la pagina Break Even.
       </p>
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 18 }}>
         <label style={{ fontSize: 13, color: C.muted }}>Anno:</label>

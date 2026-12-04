@@ -10,6 +10,10 @@
 // 03/12 ore 21:26 («la voglio a pulsanti, tipo home» 21:25; «dammi la pagina» 21:26): la prima pagina della sezione
 // mostra le sottosezioni come pulsanti grandi, uguali a quelli della Home; dentro ogni sottosezione resta la cornice.
 // Le pagine le disegna App.jsx con la funzione «pagina(id, naviga)»: questo file decide solo menu, linguette e cornice.
+// Versione 427 (chat PEC): ordine del 04/12/2026 ore 11:55, scelta «A» delle 12:08, giro approvato alle 12:30 («OK»;
+// claude/pec_giro_427_pulsanti_break_even_criticita_04_12.md): «Break Even» e «Analisi delle Criticità» si aprono con una
+// pagina di pulsanti come la Home; dentro ogni report «← voce» e le linguette delle altre pagine della voce.
+// Nuovo ordine del Break Even: Prezzo di pareggio, Break Even, Fotografia dei dati, Fotografie e controllo.
 import React, { useState } from "react";
 import { S, PulsanteSecretary } from "./stileSecretary";
 
@@ -35,16 +39,20 @@ export const VOCI_SEZIONE_COSTI = [
     { id: "v-grafico", n: 1, label: "Grafico Costi e Ricavi", icona: "📉", ic: "barre", linguette: [{ id: "grafico-costi-ricavi", label: "Grafico Costi e Ricavi" }] }, // 21:29: costruito
     { id: "v-report-costi", n: 2, label: "Report Costi", icona: "📊", ic: "monete", linguette: [{ id: "costi", label: "Report Costi" }] },
     { id: "v-report-ricavi", n: 3, label: "Report Ricavi", icona: "💶", ic: "etichetta", linguette: [{ id: "vendite-per-anno", label: "Report Ricavi" }] },
-    { id: "v-break-even", n: 4, label: "Break Even", icona: "⚖️", ic: "strati", reportBreakEven: true, linguette: [
-      { id: "prezzo-pareggio", label: "Prezzo di Pareggio" },
-      { id: "be-fotografia-dati", label: "Fotografia dei dati" },
-      { id: "break-even", label: "Break Even" },
-      { id: "be-fotografie", label: "Fotografie e controllo" },
+    { id: "v-break-even", n: 4, label: "Break Even", icona: "⚖️", ic: "strati", reportBreakEven: true, pulsanti: true,
+      /* 04/12 ore 12:54, scelta «B» del Dottore: nessuna riga sotto il titolo né sotto i pulsanti del Break Even */
+      linguette: [
+      { id: "prezzo-pareggio", label: "Prezzo di Pareggio", ic: "monete" },
+      { id: "break-even", label: "Break Even", ic: "bilancia" },
+      { id: "be-fotografia-dati", label: "Fotografia dei dati", ic: "foglio" },
+      { id: "be-fotografie", label: "Fotografie e controllo", ic: "calendario" },
     ]},
-    { id: "v-criticita", n: 5, label: "Analisi delle Criticità dell'allevamento", icona: "🚩", ic: "triangolo", linguette: [
-      { id: "be-strutture", label: "Strutture necessarie" },
-      { id: "be-nati-comprati", label: "Nati o comprati" },
-      { id: "be-anomalie", label: "Anomalie e interventi" },
+    { id: "v-criticita", n: 5, label: "Analisi delle Criticità dell'allevamento", icona: "🚩", ic: "triangolo", pulsanti: true, torna: "Analisi delle Criticità",
+      /* 04/12 ore 13:44, scelta «B» del Dottore: nessuna riga sotto il titolo, come nel Break Even */
+      linguette: [
+      { id: "be-strutture", label: "Strutture necessarie", ic: "palazzo", frase: "Al cambiare del prezzo nella pagina Break Even cambiano i capi di pareggio: qui si vede quanto spazio coperto e aperto, quante rastrelliere, abbeveratoi e quanto fieno servono a quei capi, rispetto a quello che l'azienda ha. Dove non basta, i costi fissi salgono a gradino." },
+      { id: "be-nati-comprati", label: "Nati o comprati", ic: "capo", frase: "Lo stato attuale dell'allevamento a confronto con le ipotesi: tutti i capi nati in azienda, tutti comprati, o una via di mezzo. Conviene comprare solo se il prezzo d'acquisto sta sotto il prezzo di indifferenza." },
+      { id: "be-anomalie", label: "Anomalie e interventi", ic: "triangolo", frase: "I problemi che spostano il pareggio, con quanto costano e quanto rende risolverli. Le cifre si leggono sul periodo e con i prezzi scritti nella pagina Break Even." },
     ]},
     { id: "v-macellare", n: 6, label: "Quando macellare", icona: "📈", ic: "capo", linguette: [{ id: "grafico-macellazioni", label: "Quando macellare" }] },
     { id: "v-cespiti", n: 7, label: "Libro Cespiti", icona: "🏗️", ic: "palazzo", linguette: [{ id: "cespiti", label: "Libro Cespiti" }] },
@@ -59,7 +67,7 @@ function voceDellaPagina(idPagina) {
   return null;
 }
 
-export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = () => true, daAggiornare = 0, paginaAperta, pagina }) {
+export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = () => true, daAggiornare = 0, paginaAperta, pagina, riaperture = 0 }) {
   // voci visibili: una voce si vede se la persona può aprire almeno una delle sue pagine
   const gruppi = VOCI_SEZIONE_COSTI.map(g => ({ ...g, voci: g.voci
     .map(v => ({ ...v, linguette: v.linguette.filter(l => puo(l.id)) }))
@@ -71,20 +79,44 @@ export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = (
   // 21:26: senza una sottosezione aperta si vede la pagina dei pulsanti
   const aperta = (paginaAperta && PAGINE_SEZIONE_COSTI.has(paginaAperta) && puo(paginaAperta)) ? paginaAperta : null;
   const [vuota, setVuota] = useState(null);       // voce «in costruzione» scelta
+  // versione 427: voce di cui si vede la pagina dei pulsanti. Vale solo finché la pagina del programma resta
+  // «analisi-costi-ricavi»: se da fuori (menu del programma, Home, altra sezione) si chiede un'altra pagina, si vede quella.
+  const [voceAPulsanti, setVoceAPulsanti] = useState(null);
   const [menuSezioni, setMenuSezioni] = useState(false);
-  const voce = vuota || (aperta ? voceDellaPagina(aperta) : null);
+  // ricontrollo indipendente, difetto 1: lasciata la sezione per un'altra pagina, la scelta si dimentica
+  if (voceAPulsanti && paginaAperta !== "analisi-costi-ricavi") setVoceAPulsanti(null);
+  // versione 427 (Dott. Bizzarri 04/12/2026 ore 13:21, scelta «A»): «Apri la sezione» premuto di nuovo nel menu del
+  // programma riporta sempre ai pulsanti della sezione, anche da Break Even, Criticità o da una voce in costruzione
+  const [riapertureViste, setRiapertureViste] = useState(riaperture);
+  if (riaperture !== riapertureViste) { setRiapertureViste(riaperture); setVuota(null); setVoceAPulsanti(null); }
+  const voceConPulsanti = (voceAPulsanti && paginaAperta === "analisi-costi-ricavi") ? tutte.find(v => v.id === voceAPulsanti) || null : null;
+  // versione 427: la voce si prende fra quelle visibili, con le sole pagine che la persona può aprire (caso brutto 1)
+  const voce = vuota || voceConPulsanti || (aperta ? (tutte.find(v => v.linguette.some(l => l.id === aperta)) || voceDellaPagina(aperta)) : null);
   const paginaPulsanti = !voce;
 
   // le pagine interne che portano a un'altra pagina della sezione restano dentro la sezione
   const naviga = (id) => {
     setVuota(null);
+    setVoceAPulsanti(null);
     if (window.scrollTo) window.scrollTo(0, 0);
     vaiA && vaiA(id);
   };
   const scegliVoce = (v) => {
-    if (v.inCostruzione) { setVuota(v); return; }
+    if (v.inCostruzione) { setVuota(v); setVoceAPulsanti(null); return; }
+    // versione 427: Break Even e Criticità si aprono con la pagina dei loro pulsanti
+    if (v.pulsanti) { setVuota(null); setVoceAPulsanti(v.id); if (window.scrollTo) window.scrollTo(0, 0); if (paginaAperta !== "analisi-costi-ricavi") vaiA && vaiA("analisi-costi-ricavi"); return; }
     naviga(v.linguette[0].id);
   };
+
+  // versione 427 (13:35, «breadcrumb»): Home › sezione › voce › pagina
+  const tornaSezione = () => { setVuota(null); setVoceAPulsanti(null); if (window.scrollTo) window.scrollTo(0, 0); vaiA && vaiA("analisi-costi-ricavi"); };
+  const percorso = [{ label: "Home", vai: () => onHome && onHome() }, { label: "Analisi dei costi e dei ricavi", vai: tornaSezione }];
+  if (voce) {
+    percorso.push({ label: voce.label, vai: () => scegliVoce(voce) });
+    const lig = aperta && !voceConPulsanti && !vuota ? voce.linguette.find(l => l.id === aperta) : null;
+    // per Break Even e Criticità la pagina si scrive sempre (es. «Break Even › Break Even»): la voce resta cliccabile e riporta ai suoi pulsanti
+    if (lig && (voce.pulsanti || lig.label !== voce.label)) percorso.push({ label: lig.label });
+  }
 
   return (
     <div style={{ background: S.sfondo, color: S.testo, minHeight: "100vh", padding: 20, fontFamily: S.font }}>
@@ -92,7 +124,17 @@ export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = (
       <div style={{ background: BANDA, color: "#fff", borderRadius: 14, padding: "14px 18px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button onClick={() => onHome && onHome()} style={{ background: "rgba(255,255,255,0.15)", color: "#fff", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontWeight: 700 }}>← Home</button>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontSize: 11.5, opacity: 0.8 }}>Home › Analisi dei costi e dei ricavi</div>
+          {/* versione 427 (Dott. Bizzarri 04/12/2026 ore 13:35, «breadcrumb»): percorso di dove si è; ogni pezzo tranne l'ultimo si clicca */}
+          <div data-percorso="1" style={{ fontSize: 11.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+            {percorso.map((p, i) => (
+              <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {i > 0 && <span style={{ opacity: 0.6 }}>›</span>}
+                {p.vai && i < percorso.length - 1
+                  ? <button onClick={p.vai} data-percorso-pezzo={p.label} style={{ background: "none", border: "none", padding: 0, color: "#fff", opacity: 0.85, cursor: "pointer", fontSize: 11.5, textDecoration: "underline" }}>{p.label}</button>
+                  : <span data-percorso-qui={p.label} style={{ fontWeight: 700 }}>{p.label}</span>}
+              </span>
+            ))}
+          </div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>📊 Analisi dei costi e dei ricavi</div>
         </div>
         <div style={{ position: "relative" }}>
@@ -132,7 +174,7 @@ export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = (
       <div style={{ display: "flex", gap: 16, marginTop: 16, alignItems: "flex-start" }}>
         {/* Menu fisso a sinistra */}
         <nav aria-label="Menu della sezione" style={{ width: 250, minWidth: 250, position: "sticky", top: 12, background: "#fff", border: `1px solid ${S.bordo}`, borderRadius: 12, padding: "10px 8px" }}>
-          <button onClick={() => { setVuota(null); vaiA && vaiA("analisi-costi-ricavi"); }} data-voce="torna-pulsanti"
+          <button onClick={() => { setVuota(null); setVoceAPulsanti(null); vaiA && vaiA("analisi-costi-ricavi"); }} data-voce="torna-pulsanti"
             style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 8px", marginBottom: 8, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 700, border: `1px solid ${S.verde}`, background: S.verdeChiaro, color: S.verde }}>← Analisi dei costi e dei ricavi</button>
           {gruppi.map(g => (
             <div key={g.gruppo} style={{ marginBottom: 10 }}>
@@ -163,10 +205,33 @@ export default function AnalisiCostiRicavi({ onHome, vaiA, sezioni = [], puo = (
               <div style={{ fontSize: 17, fontWeight: 800 }}>{vuota.icona} {vuota.n ? `${vuota.n} ` : ""}{vuota.label}</div>
               <p style={{ fontSize: 13.5, color: S.tenue, marginTop: 8 }}>🚧 In costruzione: si costruisce dopo le altre pagine della sezione.</p>
             </div>
+          ) : voceConPulsanti ? (
+            /* versione 427: pagina dei pulsanti della voce, come la Home */
+            <div data-pagina-pulsanti={voceConPulsanti.id} style={{ background: "#fff", border: `1px solid ${S.bordo}`, borderRadius: 12, padding: "20px 22px 26px" }}>
+              <h2 style={{ margin: "0 0 6px", fontSize: 21, fontWeight: 700 }}>{voceConPulsanti.n ? `${voceConPulsanti.n}. ` : ""}{voceConPulsanti.label}</h2>
+              {voceConPulsanti.frase && <p style={{ margin: "0 0 16px", fontSize: 13.5, color: S.tenue, lineHeight: 1.45, maxWidth: 900 }}>{voceConPulsanti.frase}</p>}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 16 }}>
+                {voceConPulsanti.linguette.map(l => (
+                  <div key={l.id} data-pulsante={l.id}>
+                    <PulsanteSecretary icona={l.ic || voceConPulsanti.ic} righe={[l.label]} onClick={() => naviga(l.id)} />
+                    {l.frase && <div style={{ fontSize: 12.5, color: S.tenue, lineHeight: 1.35, margin: "6px 4px 0" }}>{l.frase}</div>}
+                  </div>
+                ))}
+              </div>
+              {voceConPulsanti.reportBreakEven && puo("analisi-break-even") && (
+                <div style={{ marginTop: 20 }}>
+                  <button onClick={() => vaiA && vaiA("analisi-break-even")} style={{ padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 700, border: `1px solid ${S.verde}`, background: S.verdeChiaro, color: S.verde }}>Leggi il report del Break Even →</button>
+                </div>
+              )}
+            </div>
           ) : voce && (
             <>
-              {(voce.linguette.length > 1 || voce.reportBreakEven) && (
+              {(voce.linguette.length > 1 || voce.reportBreakEven || voce.pulsanti) && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+                  {voce.pulsanti && (
+                    <button onClick={() => scegliVoce(voce)} data-voce="torna-voce"
+                      style={{ padding: "7px 12px", borderRadius: 8, cursor: "pointer", fontSize: 12.5, fontWeight: 700, border: `1px solid ${S.verde}`, background: S.verdeChiaro, color: S.verde }}>← {voce.torna || voce.label}</button>
+                  )}
                   {voce.linguette.length > 1 && voce.linguette.map(l => (
                     <button key={l.id} onClick={() => naviga(l.id)} data-linguetta={l.id}
                       style={{ padding: "7px 12px", borderRadius: 8, cursor: "pointer", fontSize: 12.5, fontWeight: aperta === l.id ? 800 : 600,

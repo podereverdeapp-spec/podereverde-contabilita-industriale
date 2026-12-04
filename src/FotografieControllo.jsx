@@ -15,17 +15,25 @@ export default function FotografieControllo({ onNavigate }) {
   return (
     <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }}>
       <Intestazione s={s} onNavigate={onNavigate} titolo="📸 Fotografie e controllo"
-        sottotitolo="Ogni analisi si salva con la sua data e non si cancella. Confrontando due fotografie si vede se gli interventi sono stati fatti (indici tecnici) e se hanno dato risultato (numeri economici)." />
+        sottotitolo="Qui si conserva l'analisi di oggi con la sua data, come una fotografia che non si cancella: periodo, scenario, leve scritte nel Break Even e risultati di ogni specie. Dopo qualche mese se ne confrontano due: se gli indici tecnici (mortalità, interparto, nati per parto) non sono cambiati, gli interventi non sono stati fatti; se sono cambiati ma i numeri economici no, l'intervento non ha reso." /* versione 427: testo approvato il 04/12/2026 ore 12:30 */ />
       {calc && <Contenuto s={s} calc={calc} />}
     </div>
   );
 }
 
+// Versione 427 (Dott. Bizzarri 04/12/2026 ore 14:39, scelta «B»): nome e nota non ancora salvati e le fotografie spuntate per il confronto restano finché il programma è aperto,
+// anche tornando ai pulsanti, come anno e prezzi del Prezzo di Pareggio (scelta delle 13:16). Ricaricando la pagina o
+// chiudendo il programma si riparte da capo. Niente nel database.
+const ricordo = { etichetta: "", nota: "", scelte: [] };
+
 function Contenuto({ s, calc }) {
-  const [etichetta, setEtichetta] = useState("");
-  const [nota, setNota] = useState("");
+  const [etichetta, setEtichettaStato] = useState(ricordo.etichetta);
+  const [nota, setNotaStato] = useState(ricordo.nota);
+  const setEtichetta = v => { ricordo.etichetta = v; setEtichettaStato(v); };
+  const setNota = v => { ricordo.nota = v; setNotaStato(v); };
   const [esito, setEsito] = useState(null);
-  const [scelte, setScelte] = useState([]);
+  const [scelte, setScelteStato] = useState(ricordo.scelte);
+  const setScelte = f => setScelteStato(p => { const n = typeof f === "function" ? f(p) : f; ricordo.scelte = n; return n; });
   const lista = [...(s.A.fotografie || [])].sort((a, b) => Date.parse(b.creata_il) - Date.parse(a.creata_il));
   if (!s.A.fotografieDisponibili) return <Avviso tipo="rosso">⚠️ La tabella delle fotografie non c'è ancora: va lanciato il file SQL della versione 314. Le altre pagine del Break Even funzionano lo stesso.</Avviso>;
 
@@ -41,7 +49,8 @@ function Contenuto({ s, calc }) {
     setEtichetta(""); setNota(""); setEsito("✓ Fotografia salvata.");
   };
   const scegli = id => setScelte(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id].slice(-2)));
-  const confronto = scelte.length === 2 ? scelte.map(id => lista.find(f => f.id === id)).sort((a, b) => Date.parse(a.creata_il) - Date.parse(b.creata_il)) : null;
+  const scelteTrovate = scelte.map(id => lista.find(f => f.id === id)).filter(Boolean); // versione 427: una fotografia ricordata che non c'è più non si usa
+  const confronto = scelteTrovate.length === 2 ? scelteTrovate.sort((a, b) => Date.parse(a.creata_il) - Date.parse(b.creata_il)) : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>

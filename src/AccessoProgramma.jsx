@@ -6,25 +6,84 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import { C, FONT } from "./style";
+import { lavoroInCorso, lasciaChiudere } from "./calcoloCostiAnno"; // versione 427
 
 const campo = { width: "100%", boxSizing: "border-box", border: `1.5px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", fontSize: 15, background: "#FAFAF8", color: C.text, outline: "none", marginBottom: 12, fontFamily: FONT };
 const scheda = { background: C.card, borderRadius: 20, padding: 32, width: "100%", maxWidth: 420, boxShadow: "0 8px 32px rgba(0,0,0,0.10)", border: `1px solid ${C.border}` };
 const bottone = (attesa) => ({ width: "100%", background: C.primary, color: "#fff", border: "none", borderRadius: 10, padding: 14, fontSize: 15, fontWeight: 700, cursor: attesa ? "wait" : "pointer" });
 const link = { background: "transparent", border: "none", color: C.primary, fontWeight: 700, textDecoration: "underline", cursor: "pointer", fontSize: 13.5, padding: 0, fontFamily: FONT };
 
+// Versione 427 (Dott. Bizzarri 04/12/2026 ore 14:49 «B» e 15:18 «A»): quando l'accesso finisce, in qualunque modo
+// («Esci», accesso scaduto, «Esci» in un'altra scheda o su un altro computer, cambio di persona), la pagina si ricarica:
+// chi entra dopo sullo stesso computer trova il programma pulito, come alla prima apertura.
+let ricaricaPartita = false;
+function ricaricaPulito() {
+  if (ricaricaPartita) return;
+  ricaricaPartita = true;
+  lasciaChiudere();
+  // un attimo di attesa: le pagine si chiudono e tolgono la domanda del browser «Ricaricare il sito?»
+  setTimeout(() => window.location.reload(), 80);
+}
+
 export function useSessione() {
   const [sessione, setSessione] = useState(undefined); // undefined = in verifica
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSessione(data.session || null));
-    const { data: sub } = supabase.auth.onAuthStateChange((_evento, s) => setSessione(s || null));
+    let utentePrima; // undefined = non ancora letto; null = nessuno dentro
+    const cambia = s => {
+      const ora = s?.user?.id || null;
+      if (utentePrima && utentePrima !== ora) ricaricaPulito();
+      utentePrima = ora;
+      setSessione(s || null);
+    };
+    supabase.auth.getSession().then(({ data }) => cambia(data.session || null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_evento, s) => cambia(s || null));
     return () => sub.subscription.unsubscribe();
   }, []);
   return sessione;
 }
 
+// Domanda e avviso dentro la pagina (non finestre del browser).
+function finestraNellaPagina(testo, tasti) {
+  return new Promise(risolvi => {
+    const fondo = document.createElement("div");
+    fondo.setAttribute("role", "dialog");
+    fondo.style.cssText = "position:fixed;inset:0;background:rgba(13,31,51,0.45);display:flex;align-items:center;justify-content:center;z-index:99999";
+    const scheda = document.createElement("div");
+    scheda.style.cssText = `background:#fff;border:2px solid #CD3C3A;border-radius:14px;padding:22px 24px;max-width:460px;font-family:${FONT};color:${C.text};box-shadow:0 8px 32px rgba(0,0,0,0.2)`;
+    const p = document.createElement("p");
+    p.style.cssText = "margin:0 0 16px;font-size:15px;line-height:1.45;font-weight:600";
+    p.textContent = testo;
+    scheda.appendChild(p);
+    const riga = document.createElement("div");
+    riga.style.cssText = "display:flex;gap:10px;justify-content:flex-end";
+    tasti.forEach(([etichetta, valore, rosso]) => {
+      const b = document.createElement("button");
+      b.textContent = etichetta;
+      b.style.cssText = `border-radius:8px;padding:9px 14px;font-weight:800;cursor:pointer;font-family:${FONT};` + (rosso ? "background:#CD3C3A;color:#fff;border:none" : "background:#fff;color:#0D1F33;border:1.5px solid #0D1F33");
+      b.onclick = () => { fondo.remove(); risolvi(valore); };
+      riga.appendChild(b);
+    });
+    scheda.appendChild(riga);
+    fondo.appendChild(scheda);
+    document.body.appendChild(fondo);
+  });
+}
+
 export async function esci() {
   if (!window.confirm("Uscire dal programma? Al prossimo accesso servirà di nuovo email e password.")) return;
-  await supabase.auth.signOut();
+  if (lavoroInCorso()) {
+    const si = await finestraNellaPagina("C'è un lavoro in corso (ricalcolo dei costi o Report Riproduttori): uscendo si ferma a metà. Esco lo stesso?",
+      [["Resto", false, false], ["Esco lo stesso", true, true]]);
+    if (!si) return;
+  }
+  let errore = null;
+  try { ({ error: errore } = await supabase.auth.signOut()); } catch (e) { errore = e; }
+  if (errore) {
+    // l'accesso non è stato chiuso (per esempio la rete non risponde): la pagina NON si ricarica, così non sembra di essere usciti
+    await finestraNellaPagina("Uscita non riuscita: la rete non risponde e sei ancora dentro al programma. Riprova «Esci» tra qualche secondo.", [["Ho capito", true, true]]);
+    return;
+  }
+  ricaricaPulito();
 }
 
 // Versione 337: che cosa può fare chi è entrato.

@@ -12,7 +12,7 @@ export default function FotografiaDati({ onNavigate }) {
   return (
     <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }}>
       <Intestazione s={s} onNavigate={onNavigate} titolo="📋 Fotografia dei dati"
-        sottotitolo="Tutto ciò su cui si basa il Break Even, per il periodo e lo scenario scelti: costi fissi e variabili di ogni specie, volumi prodotti, coefficienti della mandria, capo tipo e dati ancora da verificare." />
+        sottotitolo="I numeri su cui poggia il Break Even, per il periodo e lo scenario scelti: costi fissi (ci sono comunque) e variabili (crescono con ogni capo), capi prodotti, dati della mandria (madri, parti, nati, morti, interparto), il capo tipo e i dati ancora da verificare. Serve a controllare: se un numero qui è sbagliato, è sbagliato anche il pareggio." /* versione 427: testo approvato il 04/12/2026 ore 12:30 */ />
       {calc && <Contenuto s={s} calc={calc} altro={altro} />}
     </div>
   );

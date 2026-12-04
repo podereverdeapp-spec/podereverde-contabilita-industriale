@@ -3,9 +3,31 @@ import { statoCalcoli } from "./statoCalcoli";
 import { C } from "./style";
 import ReportCosti from "./ReportCosti";
 import ReportStorico from "./ReportStorico";
+import { annoMaiSalvato } from "./AggiornamentoCosti"; // versione 427
 
 // Versione 236: stato dei calcoli salvati, anno per anno (aggiornato / da ricalcolare / non verificabile)
-function StatoCalcoli() {
+// Versione 427 (ordine del Dott. Bizzarri del 04/12/2026 ore 10:57, scelta «A» delle 11:02): il Report Costi non registra;
+// se ci sono anni o Riproduttori da ricalcolare lo dice in cima, con il rinvio ad «Aggiornamento dei costi».
+function AvvisoDaRicalcolare({ stato, vaiA, puoAggiornare }) {
+  const mai = annoMaiSalvato(stato);
+  const anni = [...stato.anni.filter(a => a.stato !== "aggiornato").map(a => a.anno), ...(mai ? [mai] : [])].sort((x, y) => x - y);
+  const ripro = !!stato.riproduttori?.daRifare;
+  if (!anni.length && !ripro) return null;
+  const cosa = [anni.length === 1 ? `l'anno ${anni[0]}` : anni.length ? `gli anni ${anni.join(", ")}` : "", ripro ? "il Report Riproduttori" : ""].filter(Boolean).join(" e ");
+  return (
+    <div style={{ background: "#FDECEC", border: "1.5px solid #CD3C3A", borderLeft: "6px solid #CD3C3A", borderRadius: 10, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div style={{ fontSize: 13.5, color: "#CD3C3A", fontWeight: 700, flex: 1, minWidth: 260 }}>
+        Sono da ricalcolare {cosa}: {anni.length ? "i numeri di quegli anni sono vecchi." : "il costo di nascita dei nati non è aggiornato."}
+        {!puoAggiornare && <span style={{ color: C.text, fontWeight: 400 }}> Lo chieda a chi aggiorna i costi (pagina «Aggiornamento dei costi»).</span>}
+      </div>
+      {puoAggiornare && vaiA && <button onClick={() => vaiA("aggiornamento-costi")}
+        style={{ background: "#CD3C3A", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+        Vai ad Aggiornamento dei costi →</button>}
+    </div>
+  );
+}
+
+function StatoCalcoli({ vaiA, puoAggiornare }) {
   const [stato, setStato] = useState(null);
   const [errore, setErrore] = useState("");
   useEffect(() => { statoCalcoli().then(setStato).catch(e => setErrore(e.message)); }, []);
@@ -15,6 +37,8 @@ function StatoCalcoli() {
   const colore = { aggiornato: C.green, da_rifare: "#B86E00", sconosciuto: C.muted };
   const testo = { aggiornato: "✓ aggiornato", da_rifare: "🔄 da ricalcolare", sconosciuto: "da ricalcolare una volta (calcolo precedente al registro delle modifiche)" };
   return (
+    <>
+    <AvvisoDaRicalcolare stato={stato} vaiA={vaiA} puoAggiornare={puoAggiornare} />
     <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 14px", marginBottom: 16, fontSize: 12.5 }}>
       <div style={{ fontWeight: 800, marginBottom: 6 }}>Stato dei calcoli salvati</div>
       <table style={{ width: "auto" }}>
@@ -30,12 +54,13 @@ function StatoCalcoli() {
             <td style={{ padding: "4px 10px 2px 0", fontWeight: 700 }}>Riproduttori</td>
             <td style={{ padding: "4px 10px 2px", color: C.muted }}>elaborato il {quando(stato.riproduttori.elaboratoAt)}</td>
             <td style={{ padding: "4px 10px 2px", color: stato.riproduttori.daRifare ? "#B86E00" : C.green, fontWeight: 700 }}>
-              {stato.riproduttori.daRifare ? "🔄 da rifare (pagina «Report Riproduttori», dopo aver salvato gli anni)" : "✓ aggiornato"}</td>
+              {stato.riproduttori.daRifare ? "🔄 da rifare (in «Aggiornamento dei costi», dopo gli anni)" : "✓ aggiornato"}</td>
             <td style={{ padding: "4px 10px 2px", color: C.muted }}>{stato.riproduttori.motivi?.length ? `motivo: ${stato.riproduttori.motivi.join(", ")}` : ""}</td>
           </tr>
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -48,7 +73,7 @@ const STORICI = [
   { id: "ovino", label: "Ovini", titolo: "Ovini" },
 ];
 
-export default function SezioneReportCosti() {
+export default function SezioneReportCosti({ vaiA, puoAggiornare = false }) { // versione 427: rinvio ad «Aggiornamento dei costi»
   const [vista, setVista] = useState("anno");
   const [specieStorico, setSpecieStorico] = useState(null);
   const [anno, setAnno] = useState(new Date().getFullYear());
@@ -66,7 +91,7 @@ export default function SezioneReportCosti() {
         <p style={{ color: C.muted, marginTop: 0, marginBottom: 16 }}>
           Quanto è costato l'allevamento in un anno, specie per specie, di cosa è fatto il costo e quanto valgono gli animali in stalla; nello Storico, il confronto con gli anni prima.
         </p>
-        <StatoCalcoli />
+        <StatoCalcoli vaiA={vaiA} puoAggiornare={puoAggiornare} />
         <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
           <button onClick={() => setVista("anno")} style={linguetta(vista === "anno")}>Anno</button>
           <button onClick={() => setVista("storico")} style={linguetta(vista === "storico")}>Storico</button>

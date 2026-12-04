@@ -17,7 +17,9 @@ const PESO = { "In arrivo": 0, "Da aggiornare": 1, "Scaduto": 2, "Da gestire": 3
 // il dettaglio degli anni da ricalcolare, come nel disegno approvato: «2022, 2024, 2025, 2026 · Report Riproduttori»
 export function dettaglioCalcoli(stato) {
   if (!stato) return "";
-  const anni = (stato.anni || []).filter(a => a.stato === "da_rifare" || a.stato === "sconosciuto").map(a => a.anno).sort();
+  const anni = (stato.anni || []).filter(a => a.stato === "da_rifare" || a.stato === "sconosciuto").map(a => a.anno);
+  if (stato.annoNuovo?.haCosti && !anni.includes(stato.annoNuovo.anno)) anni.push(stato.annoNuovo.anno); // versione 427: anno in corso con costi, mai calcolato
+  anni.sort();
   return [anni.join(", "), stato.riproduttori?.daRifare ? "Report Riproduttori" : ""].filter(Boolean).join(" · ");
 }
 

@@ -33,7 +33,208 @@ const AREA_ORTO = "Orto";
 // specifica quale animale, finisce in un bucket "non specificato" a parte
 const AREA_ANIMALI_NON_ALLEVAMENTO = "Animali non d'allevamento";
 
-export default function ReportCosti({ anno }) {
+// Versione 427 (ordine del Dott. Bizzarri del 04/12/2026 ore 10:57, scelta «A» delle 11:02): il calcolo dell'anno
+// è spostato qui, fuori dalla pagina, senza cambiare una riga di conto, perché lo usino sia la pagina sia il pulsante
+// «Ricalcola e registra tutti gli anni» di «Aggiornamento dei costi». Restituisce null se nell'anno non c'è nessun animale.
+export async function calcolaCostiAnno(anno) {
+  const [{ data: animali, error: eA }, { data: lotti, error: eL }, { data: suiniLotto, error: eS }] = await Promise.all([
+    fetchAllPages((da, a) => supabase.from("animali").select("id,bdn,nome,specie,sesso,nascita,stato,data_uscita,motivo_uscita,data_ingresso,provenienza,razza,riproduttore,madre_id,padre_id").range(da, a)),
+    fetchAllPages((da, a) => supabase.from("lotti_suini").select("*").range(da, a)),
+    fetchAllPages((da, a) => supabase.from("suini_lotto").select("*").range(da, a)),
+  ]);
+  if (eA || eL || eS) throw new Error((eA || eL || eS).message);
+
+  const righeUba = calcolaReportUba(animali || [], lotti || [], suiniLotto || [], anno);
+  if (righeUba.length === 0) return null; // nessun animale presente nell'anno: niente da calcolare
+
+  // Costi ordinari dell'anno (Fisso + Variabile), CON la destinazione (per separare diretti/generali)
+  // Versione 237: acquisti + fatture da ricevere / da emettere (documenti di competenza);
+  // gli acquisti collegati a un documento di competenza non si contano due volte
+  const { data: fattureAnno, error: eF } = await leggiFattureNeiCosti(supabase, fetchAllPages, `${anno}-01-01`, `${anno}-12-31`);
+  if (eF) throw new Error(eF.message);
+  const idFattureAnno = (fattureAnno || []).map(f => f.id);
+  const tipoFattura = new Map((fattureAnno || []).map(f => [f.id, f.tipo]));
+
+  let articoliAnno = [];
+  if (idFattureAnno.length > 0) {
+    const { data: articoli, error: eArt } = await leggiInBlocchi(idFattureAnno, (blocco, da, a) => supabase
+      .from("ci_articoli_fattura").select("fattura_id, totale_riga, tipo_costo, destinazione, area, centro_costo")
+      .in("fattura_id", blocco).in("tipo_costo", ["Fisso", "Variabile"]).order("id").range(da, a));
+    if (eArt) throw new Error(eArt.message);
+    articoliAnno = numerizzaCampi(articoli || [], ["totale_riga"]);
+  }
+  const competenza = riepilogoCompetenza(articoliAnno, tipoFattura);
+
+  // Costi Diretti (es. costo del lavoro) — inseriti a mano, senza passare da una fattura,
+  // ma vanno sommati insieme alle righe da fattura per non sparire dal report.
+  const { data: costiDiretti, error: eCD } = await fetchAllPages((da, a) => supabase
+    .from("ci_costi_diretti").select("importo, tipo_costo, destinazione, area, centro_costo")
+    .gte("data", `${anno}-01-01`).lte("data", `${anno}-12-31`).range(da, a));
+  if (eCD) throw new Error(eCD.message);
+  articoliAnno = articoliAnno.concat(numerizzaCampi(costiDiretti || [], ["importo"]).map(c => ({ ...c, totale_riga: c.importo })));
+  // Costo del lavoro diviso tra le attività secondo le percentuali dell'anno (Parametri)
+  articoliAnno = applicaRipartizioneLavoro(articoliAnno, await caricaRipartizioneLavoro(anno));
+  const costiOrdinari = articoliAnno.reduce((s, r) => s + (r.totale_riga || 0), 0);
+
+  // Quote di ammortamento dell'anno, CON la specie di imputazione del cespite
+  const { data: cespiti, error: eC } = await fetchAllPages((da, a) => supabase.from("ci_cespiti").select("id, specie").order("id").range(da, a));
+  if (eC) throw new Error(eC.message);
+  const mappaCespiteSpecie = new Map((cespiti || []).map(c => [c.id, c.specie || []]));
+  const idCespitiValidi = (cespiti || []).filter(c => c.specie && c.specie.length > 0).map(c => c.id);
+
+  let quoteAnno = [];
+  if (idCespitiValidi.length > 0) {
+    const validi = new Set(idCespitiValidi);
+    const { data: quote, error: eQ } = await fetchAllPages((da, a) => supabase
+      .from("ci_cespiti_ammortamento").select("quota, cespite_id").eq("anno", anno).order("id").range(da, a));
+    if (eQ) throw new Error(eQ.message);
+    quoteAnno = numerizzaCampi((quote || []).filter(q => validi.has(q.cespite_id)), ["quota"]);
+  }
+  const costoAmmortamenti = quoteAnno.reduce((s, r) => s + (r.quota || 0), 0);
+
+  const costiTotali = round2(costiOrdinari + costoAmmortamenti);
+  // NOTA: valore di riforma reale non ancora tracciato per gli animali ordinari (solo per
+  // i riproduttori, in Report Riproduttori). Per ora V(t)=0 qui — semplificazione dichiarata.
+  const valoreRiformaTotale = 0;
+
+  // --- Separazione costi DIRETTI per specie vs GENERALI ---
+  const ubaGiorniTotaliAzienda = righeUba.reduce((s, r) => s + r.uba_giorni, 0);
+  const ubaGiorniProduttiviAzienda = righeUba.filter(r => r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+
+  let costiGenerali = 0;
+  let costiBovinoOvino = 0;
+  let costiBovinoSuino = 0;
+  let costiSuinoOvino = 0;
+  const costiDirettiPerSpecie = { bovino: 0, suino: 0, ovino: 0 };
+  const costiAltreSpecie = { "Macello e lavorazione delle carni": 0, Pollame: 0, Cavalli: 0, Orto: 0, "Animali non d'allevamento (non specificato)": 0, "Cespiti con imputazione da correggere": 0 };
+
+  articoliAnno.forEach(r => {
+    const dest = (r.destinazione || "").trim();
+    const area = (r.area || "").trim();
+    // Versione 236 (decisione del 07/10/2026 ore 22:00): macello e lavorazione delle carni fuori dal costo degli animali
+    if (eLavorazioneCarni(r)) { costiAltreSpecie["Macello e lavorazione delle carni"] += (r.totale_riga || 0); return; }
+    if (area === AREA_ORTO) { costiAltreSpecie.Orto += (r.totale_riga || 0); return; }
+    if (SPECIE_SENZA_UBA.includes(dest)) { costiAltreSpecie[dest] += (r.totale_riga || 0); return; }
+    if (area === AREA_ANIMALI_NON_ALLEVAMENTO) { costiAltreSpecie["Animali non d'allevamento (non specificato)"] += (r.totale_riga || 0); return; }
+    if (dest === "Bovini e Ovini") { costiBovinoOvino += (r.totale_riga || 0); return; }
+    if (dest === "Bovini e Suini") { costiBovinoSuino += (r.totale_riga || 0); return; }
+    if (dest === "Suini e Ovini") { costiSuinoOvino += (r.totale_riga || 0); return; }
+    const specieMatch = Object.entries(MAPPA_SPECIE).find(([, v]) => v === dest);
+    if (specieMatch) costiDirettiPerSpecie[specieMatch[0]] += (r.totale_riga || 0);
+    else costiGenerali += (r.totale_riga || 0); // Generali, vuoto, o non riconosciuto -> generale
+  });
+  // Versione 236 (decisioni del 07/10/2026 ore 21:01 e 21:04): stessa regola di tutte le viste
+  // (chiaveQuotaCespite). L'Orto non entra mai nel costo degli animali; un'imputazione non
+  // riconosciuta va a parte «da correggere» (prima finiva nei generali); un cespite di due specie si
+  // divide tra le due (prima andava tutto alla prima specie dell'elenco).
+  quoteAnno.forEach(r => {
+    const k = chiaveQuotaCespite(mappaCespiteSpecie.get(r.cespite_id));
+    const q = r.quota || 0;
+    if (k === "bovino" || k === "suino" || k === "ovino") costiDirettiPerSpecie[k] += q;
+    else if (k === "bovinoOvino") costiBovinoOvino += q;
+    else if (k === "bovinoSuino") costiBovinoSuino += q;
+    else if (k === "suinoOvino") costiSuinoOvino += q;
+    else if (k === "generale") costiGenerali += q;
+    else if (k === "Cavalli" || k === "Pollame" || k === "Orto") costiAltreSpecie[k] += q;
+    else if (k === "daCorreggere") costiAltreSpecie["Cespiti con imputazione da correggere"] += q;
+  });
+
+  // Tasso dei costi Generali: formula aggressiva a livello aziendale (esclude tutti gli
+  // improduttivi dal divisore), poi ripartito a ogni specie in proporzione ai suoi UBA-giorni
+  const ubaGiorniImproduttiviAzienda = righeUba.filter(r => r.categoria_contabile === "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+  const tassoGenerali = ubaGiorniProduttiviAzienda > 0 ? (costiGenerali - valoreRiformaTotale) / ubaGiorniProduttiviAzienda : 0;
+
+  // "Bovini e Ovini" — pool misto (es. Foraggio: i suini non se ne cibano mai) —
+  // si ripartisce SOLO tra bovino e ovino, in proporzione ai loro UBA-giorni produttivi;
+  // il denominatore esclude del tutto i suini.
+  const ubaGiorniProduttiviBovino = righeUba.filter(r => r.specie === "bovino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+  const ubaGiorniProduttiviSuino = righeUba.filter(r => r.specie === "suino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+  const ubaGiorniProduttiviOvino = righeUba.filter(r => r.specie === "ovino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+  const ubaGiorniProduttiviBovinoOvino = ubaGiorniProduttiviBovino + ubaGiorniProduttiviOvino;
+  const tassoBovinoOvino = ubaGiorniProduttiviBovinoOvino > 0 ? costiBovinoOvino / ubaGiorniProduttiviBovinoOvino : 0;
+  const ubaGiorniProduttiviBovinoSuino = ubaGiorniProduttiviBovino + ubaGiorniProduttiviSuino;
+  const tassoBovinoSuino = ubaGiorniProduttiviBovinoSuino > 0 ? costiBovinoSuino / ubaGiorniProduttiviBovinoSuino : 0;
+  const ubaGiorniProduttiviSuinoOvino = ubaGiorniProduttiviSuino + ubaGiorniProduttiviOvino;
+  const tassoSuinoOvino = ubaGiorniProduttiviSuinoOvino > 0 ? costiSuinoOvino / ubaGiorniProduttiviSuinoOvino : 0;
+
+  const perSpecie = ["bovino", "suino", "ovino"].map(sp => {
+    const righeSp = righeUba.filter(r => r.specie === sp);
+    if (righeSp.length === 0) return null;
+    const ubaGiorniSp = righeSp.reduce((s, r) => s + r.uba_giorni, 0);
+    const ubaGiorniSpProduttivi = righeSp.filter(r => r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
+
+    // Costi diretti di questa specie: formula aggressiva DENTRO la specie stessa
+    // (i suoi improduttivi si spalmano sui suoi produttivi, non su altre specie)
+    const costoDirettoSpecie = costiDirettiPerSpecie[sp] || 0;
+    const tassoDirettoSpecie = ubaGiorniSpProduttivi > 0 ? costoDirettoSpecie / ubaGiorniSpProduttivi : 0;
+
+    const quotaGeneraliSpecie = round2(tassoGenerali * ubaGiorniSpProduttivi);
+    const quotaBovinoOvinoSpecie = sp !== "suino" ? round2(tassoBovinoOvino * ubaGiorniSpProduttivi) : 0;
+    const quotaBovinoSuinoSpecie = sp !== "ovino" ? round2(tassoBovinoSuino * ubaGiorniSpProduttivi) : 0;
+    const quotaSuinoOvinoSpecie = sp !== "bovino" ? round2(tassoSuinoOvino * ubaGiorniSpProduttivi) : 0;
+    const costoAllocatoTotale = round2(costoDirettoSpecie + quotaGeneraliSpecie + quotaBovinoOvinoSpecie + quotaBovinoSuinoSpecie + quotaSuinoOvinoSpecie);
+    const incidenzaUbaGiorno = ubaGiorniSpProduttivi > 0 ? costoAllocatoTotale / ubaGiorniSpProduttivi : 0;
+
+    return {
+      specie: sp,
+      percentualeSulTotale: ubaGiorniTotaliAzienda > 0 ? (ubaGiorniSp / ubaGiorniTotaliAzienda * 100) : 0,
+      costoDirettoSpecie: round2(costoDirettoSpecie),
+      quotaGeneraliSpecie, quotaBovinoOvinoSpecie, quotaBovinoSuinoSpecie, quotaSuinoOvinoSpecie,
+      costoAllocatoTotale,
+      ubaGiorniSpProduttivi: round2(ubaGiorniSpProduttivi),
+      incidenzaUbaGiorno: Math.round(incidenzaUbaGiorno * 1000000) / 1000000,
+    };
+  }).filter(Boolean);
+
+  // Tasso aziendale complessivo (per il riepilogo in alto — resta utile come vista d'insieme)
+  const tassoSemplice = ubaGiorniTotaliAzienda > 0 ? (costiTotali - valoreRiformaTotale) / ubaGiorniTotaliAzienda : 0;
+  const tassoRettificatoAziendale = ubaGiorniProduttiviAzienda > 0 ? (costiTotali - valoreRiformaTotale) / ubaGiorniProduttiviAzienda : 0;
+  const perditaSpalmata = round2((tassoRettificatoAziendale - tassoSemplice) * ubaGiorniProduttiviAzienda);
+  const tasso = {
+    tassoSemplice: Math.round(tassoSemplice * 1000000) / 1000000,
+    tassoRettificato: Math.round(tassoRettificatoAziendale * 1000000) / 1000000,
+    perditaSpalmata,
+    ubaGiorniProduttivi: round2(ubaGiorniProduttiviAzienda),
+    ubaGiorniImproduttivi: round2(ubaGiorniImproduttiviAzienda),
+  };
+
+  // Costo per ogni animale/unità: usa il tasso SPECIFICO della sua specie (incidenzaUbaGiorno),
+  // coerente con l'allocazione per specie qui sopra — non più il tasso aziendale unico.
+  const mappaIncidenzaPerSpecie = new Map(perSpecie.map(p => [p.specie, p.incidenzaUbaGiorno]));
+  const costoPerAnimale = righeUba.map(r => {
+    const tassoSpecie = mappaIncidenzaPerSpecie.get(r.specie) ?? tasso.tassoRettificato;
+    // Animale uscito senza ricavo (morto): il suo costo dell'anno è già dentro il tasso dei
+    // capi rimasti (che si dividono i costi solo tra i produttivi), quindi qui vale 0 —
+    // altrimenti sarebbe contato due volte (corretto il 03/10/2026 su richiesta del Dott. Bizzarri).
+    if (r.categoria_contabile === "IMPRODUTTIVO_USCITO") return { ...r, costo_mantenimento: 0 };
+    return { ...r, costo_mantenimento: round2(r.uba_giorni * tassoSpecie) };
+  });
+  return { anno, costiOrdinari, costoAmmortamenti, costiTotali, valoreRiformaTotale, tasso, perSpecie, costoPerAnimale, righeUba, costiAltreSpecie, competenza };
+}
+
+// Versione 427: registrazione dell'anno (stessa funzione del database di prima, tutto insieme o niente). Niente domande qui:
+// le conferme le fa chi chiama. Restituisce il numero di righe registrate.
+export async function registraCostiAnno(risultato) {
+  const anno = risultato.anno;
+  const tasso = {
+    costi_totali: risultato.costiTotali, valore_riforma_totale: risultato.valoreRiformaTotale,
+    uba_giorni_produttivi: risultato.tasso.ubaGiorniProduttivi, uba_giorni_improduttivi: risultato.tasso.ubaGiorniImproduttivi,
+    tasso_base: risultato.tasso.tassoSemplice, perdita: risultato.tasso.perditaSpalmata, tasso_rettificato: risultato.tasso.tassoRettificato,
+  };
+  const righe = risultato.costoPerAnimale.map(r => ({
+    animale_id: r.animale_id || null, lotto_id: r.lotto_id || null, unita_nr: r.unita_nr || null,
+    specie: r.specie, categoria_contabile: r.categoria_contabile, uba_giorni: r.uba_giorni,
+    costo_mantenimento: r.costo_mantenimento, costo_totale_anno: r.costo_mantenimento,
+  }));
+  const { data: salvate, error } = await supabase.rpc("ci_salva_costi_anno", { p_anno: anno, p_tasso: tasso, p_righe: righe });
+  if (error) throw new Error(`${error.message}${/function|funzione|ci_salva_costi_anno/i.test(error.message) ? "\n\nIl database non ha ancora la funzione della versione 236: lanciare il file contabilita_strutture_v236.sql." : ""}\n\nNiente è stato cambiato: i dati salvati prima sono ancora quelli.`);
+  if (salvate !== righe.length) throw new Error(`Salvate ${salvate} righe invece di ${righe.length}: controllare.`);
+  return salvate;
+}
+
+// Versione 427 (scelta «A» del Dott. Bizzarri del 04/12/2026 ore 11:02, «DOVE RICALCOLA E REGISTRA»): si registra solo
+// dentro «Aggiornamento dei costi» (puoRegistrare). Altrove la pagina mostra soltanto: «Mostra i costi dell'anno».
+export default function ReportCosti({ anno, puoRegistrare = false }) {
   const [calcolando, setCalcolando] = useState(false);
   const [risultato, setRisultato] = useState(null);
   const [salvando, setSalvando] = useState(false);
@@ -58,184 +259,13 @@ export default function ReportCosti({ anno }) {
     setRisultato(null);
     setSalvato(false);
     try {
-      const [{ data: animali, error: eA }, { data: lotti, error: eL }, { data: suiniLotto, error: eS }] = await Promise.all([
-        fetchAllPages((da, a) => supabase.from("animali").select("id,bdn,nome,specie,sesso,nascita,stato,data_uscita,motivo_uscita,data_ingresso,provenienza,razza,riproduttore,madre_id,padre_id").range(da, a)),
-        fetchAllPages((da, a) => supabase.from("lotti_suini").select("*").range(da, a)),
-        fetchAllPages((da, a) => supabase.from("suini_lotto").select("*").range(da, a)),
-      ]);
-      if (eA || eL || eS) throw new Error((eA || eL || eS).message);
-
-      const righeUba = calcolaReportUba(animali || [], lotti || [], suiniLotto || [], anno);
-      if (righeUba.length === 0) {
+      const calcolato = await calcolaCostiAnno(anno); // versione 427: calcolo spostato fuori dalla pagina, conti invariati
+      if (!calcolato) {
         alert(`Nessun animale presente nell'anno ${anno}. Verifica prima con "Report UBA".`);
         setCalcolando(false);
         return;
       }
-
-      // Costi ordinari dell'anno (Fisso + Variabile), CON la destinazione (per separare diretti/generali)
-      // Versione 237: acquisti + fatture da ricevere / da emettere (documenti di competenza);
-      // gli acquisti collegati a un documento di competenza non si contano due volte
-      const { data: fattureAnno, error: eF } = await leggiFattureNeiCosti(supabase, fetchAllPages, `${anno}-01-01`, `${anno}-12-31`);
-      if (eF) throw new Error(eF.message);
-      const idFattureAnno = (fattureAnno || []).map(f => f.id);
-      const tipoFattura = new Map((fattureAnno || []).map(f => [f.id, f.tipo]));
-
-      let articoliAnno = [];
-      if (idFattureAnno.length > 0) {
-        const { data: articoli, error: eArt } = await leggiInBlocchi(idFattureAnno, (blocco, da, a) => supabase
-          .from("ci_articoli_fattura").select("fattura_id, totale_riga, tipo_costo, destinazione, area, centro_costo")
-          .in("fattura_id", blocco).in("tipo_costo", ["Fisso", "Variabile"]).order("id").range(da, a));
-        if (eArt) throw new Error(eArt.message);
-        articoliAnno = numerizzaCampi(articoli || [], ["totale_riga"]);
-      }
-      const competenza = riepilogoCompetenza(articoliAnno, tipoFattura);
-
-      // Costi Diretti (es. costo del lavoro) — inseriti a mano, senza passare da una fattura,
-      // ma vanno sommati insieme alle righe da fattura per non sparire dal report.
-      const { data: costiDiretti, error: eCD } = await fetchAllPages((da, a) => supabase
-        .from("ci_costi_diretti").select("importo, tipo_costo, destinazione, area, centro_costo")
-        .gte("data", `${anno}-01-01`).lte("data", `${anno}-12-31`).range(da, a));
-      if (eCD) throw new Error(eCD.message);
-      articoliAnno = articoliAnno.concat(numerizzaCampi(costiDiretti || [], ["importo"]).map(c => ({ ...c, totale_riga: c.importo })));
-      // Costo del lavoro diviso tra le attività secondo le percentuali dell'anno (Parametri)
-      articoliAnno = applicaRipartizioneLavoro(articoliAnno, await caricaRipartizioneLavoro(anno));
-      const costiOrdinari = articoliAnno.reduce((s, r) => s + (r.totale_riga || 0), 0);
-
-      // Quote di ammortamento dell'anno, CON la specie di imputazione del cespite
-      const { data: cespiti, error: eC } = await fetchAllPages((da, a) => supabase.from("ci_cespiti").select("id, specie").order("id").range(da, a));
-      if (eC) throw new Error(eC.message);
-      const mappaCespiteSpecie = new Map((cespiti || []).map(c => [c.id, c.specie || []]));
-      const idCespitiValidi = (cespiti || []).filter(c => c.specie && c.specie.length > 0).map(c => c.id);
-
-      let quoteAnno = [];
-      if (idCespitiValidi.length > 0) {
-        const validi = new Set(idCespitiValidi);
-        const { data: quote, error: eQ } = await fetchAllPages((da, a) => supabase
-          .from("ci_cespiti_ammortamento").select("quota, cespite_id").eq("anno", anno).order("id").range(da, a));
-        if (eQ) throw new Error(eQ.message);
-        quoteAnno = numerizzaCampi((quote || []).filter(q => validi.has(q.cespite_id)), ["quota"]);
-      }
-      const costoAmmortamenti = quoteAnno.reduce((s, r) => s + (r.quota || 0), 0);
-
-      const costiTotali = round2(costiOrdinari + costoAmmortamenti);
-      // NOTA: valore di riforma reale non ancora tracciato per gli animali ordinari (solo per
-      // i riproduttori, in Report Riproduttori). Per ora V(t)=0 qui — semplificazione dichiarata.
-      const valoreRiformaTotale = 0;
-
-      // --- Separazione costi DIRETTI per specie vs GENERALI ---
-      const ubaGiorniTotaliAzienda = righeUba.reduce((s, r) => s + r.uba_giorni, 0);
-      const ubaGiorniProduttiviAzienda = righeUba.filter(r => r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-
-      let costiGenerali = 0;
-      let costiBovinoOvino = 0;
-      let costiBovinoSuino = 0;
-      let costiSuinoOvino = 0;
-      const costiDirettiPerSpecie = { bovino: 0, suino: 0, ovino: 0 };
-      const costiAltreSpecie = { "Macello e lavorazione delle carni": 0, Pollame: 0, Cavalli: 0, Orto: 0, "Animali non d'allevamento (non specificato)": 0, "Cespiti con imputazione da correggere": 0 };
-
-      articoliAnno.forEach(r => {
-        const dest = (r.destinazione || "").trim();
-        const area = (r.area || "").trim();
-        // Versione 236 (decisione del 07/10/2026 ore 22:00): macello e lavorazione delle carni fuori dal costo degli animali
-        if (eLavorazioneCarni(r)) { costiAltreSpecie["Macello e lavorazione delle carni"] += (r.totale_riga || 0); return; }
-        if (area === AREA_ORTO) { costiAltreSpecie.Orto += (r.totale_riga || 0); return; }
-        if (SPECIE_SENZA_UBA.includes(dest)) { costiAltreSpecie[dest] += (r.totale_riga || 0); return; }
-        if (area === AREA_ANIMALI_NON_ALLEVAMENTO) { costiAltreSpecie["Animali non d'allevamento (non specificato)"] += (r.totale_riga || 0); return; }
-        if (dest === "Bovini e Ovini") { costiBovinoOvino += (r.totale_riga || 0); return; }
-        if (dest === "Bovini e Suini") { costiBovinoSuino += (r.totale_riga || 0); return; }
-        if (dest === "Suini e Ovini") { costiSuinoOvino += (r.totale_riga || 0); return; }
-        const specieMatch = Object.entries(MAPPA_SPECIE).find(([, v]) => v === dest);
-        if (specieMatch) costiDirettiPerSpecie[specieMatch[0]] += (r.totale_riga || 0);
-        else costiGenerali += (r.totale_riga || 0); // Generali, vuoto, o non riconosciuto -> generale
-      });
-      // Versione 236 (decisioni del 07/10/2026 ore 21:01 e 21:04): stessa regola di tutte le viste
-      // (chiaveQuotaCespite). L'Orto non entra mai nel costo degli animali; un'imputazione non
-      // riconosciuta va a parte «da correggere» (prima finiva nei generali); un cespite di due specie si
-      // divide tra le due (prima andava tutto alla prima specie dell'elenco).
-      quoteAnno.forEach(r => {
-        const k = chiaveQuotaCespite(mappaCespiteSpecie.get(r.cespite_id));
-        const q = r.quota || 0;
-        if (k === "bovino" || k === "suino" || k === "ovino") costiDirettiPerSpecie[k] += q;
-        else if (k === "bovinoOvino") costiBovinoOvino += q;
-        else if (k === "bovinoSuino") costiBovinoSuino += q;
-        else if (k === "suinoOvino") costiSuinoOvino += q;
-        else if (k === "generale") costiGenerali += q;
-        else if (k === "Cavalli" || k === "Pollame" || k === "Orto") costiAltreSpecie[k] += q;
-        else if (k === "daCorreggere") costiAltreSpecie["Cespiti con imputazione da correggere"] += q;
-      });
-
-      // Tasso dei costi Generali: formula aggressiva a livello aziendale (esclude tutti gli
-      // improduttivi dal divisore), poi ripartito a ogni specie in proporzione ai suoi UBA-giorni
-      const ubaGiorniImproduttiviAzienda = righeUba.filter(r => r.categoria_contabile === "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-      const tassoGenerali = ubaGiorniProduttiviAzienda > 0 ? (costiGenerali - valoreRiformaTotale) / ubaGiorniProduttiviAzienda : 0;
-
-      // "Bovini e Ovini" — pool misto (es. Foraggio: i suini non se ne cibano mai) —
-      // si ripartisce SOLO tra bovino e ovino, in proporzione ai loro UBA-giorni produttivi;
-      // il denominatore esclude del tutto i suini.
-      const ubaGiorniProduttiviBovino = righeUba.filter(r => r.specie === "bovino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-      const ubaGiorniProduttiviSuino = righeUba.filter(r => r.specie === "suino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-      const ubaGiorniProduttiviOvino = righeUba.filter(r => r.specie === "ovino" && r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-      const ubaGiorniProduttiviBovinoOvino = ubaGiorniProduttiviBovino + ubaGiorniProduttiviOvino;
-      const tassoBovinoOvino = ubaGiorniProduttiviBovinoOvino > 0 ? costiBovinoOvino / ubaGiorniProduttiviBovinoOvino : 0;
-      const ubaGiorniProduttiviBovinoSuino = ubaGiorniProduttiviBovino + ubaGiorniProduttiviSuino;
-      const tassoBovinoSuino = ubaGiorniProduttiviBovinoSuino > 0 ? costiBovinoSuino / ubaGiorniProduttiviBovinoSuino : 0;
-      const ubaGiorniProduttiviSuinoOvino = ubaGiorniProduttiviSuino + ubaGiorniProduttiviOvino;
-      const tassoSuinoOvino = ubaGiorniProduttiviSuinoOvino > 0 ? costiSuinoOvino / ubaGiorniProduttiviSuinoOvino : 0;
-
-      const perSpecie = ["bovino", "suino", "ovino"].map(sp => {
-        const righeSp = righeUba.filter(r => r.specie === sp);
-        if (righeSp.length === 0) return null;
-        const ubaGiorniSp = righeSp.reduce((s, r) => s + r.uba_giorni, 0);
-        const ubaGiorniSpProduttivi = righeSp.filter(r => r.categoria_contabile !== "IMPRODUTTIVO_USCITO").reduce((s, r) => s + r.uba_giorni, 0);
-
-        // Costi diretti di questa specie: formula aggressiva DENTRO la specie stessa
-        // (i suoi improduttivi si spalmano sui suoi produttivi, non su altre specie)
-        const costoDirettoSpecie = costiDirettiPerSpecie[sp] || 0;
-        const tassoDirettoSpecie = ubaGiorniSpProduttivi > 0 ? costoDirettoSpecie / ubaGiorniSpProduttivi : 0;
-
-        const quotaGeneraliSpecie = round2(tassoGenerali * ubaGiorniSpProduttivi);
-        const quotaBovinoOvinoSpecie = sp !== "suino" ? round2(tassoBovinoOvino * ubaGiorniSpProduttivi) : 0;
-        const quotaBovinoSuinoSpecie = sp !== "ovino" ? round2(tassoBovinoSuino * ubaGiorniSpProduttivi) : 0;
-        const quotaSuinoOvinoSpecie = sp !== "bovino" ? round2(tassoSuinoOvino * ubaGiorniSpProduttivi) : 0;
-        const costoAllocatoTotale = round2(costoDirettoSpecie + quotaGeneraliSpecie + quotaBovinoOvinoSpecie + quotaBovinoSuinoSpecie + quotaSuinoOvinoSpecie);
-        const incidenzaUbaGiorno = ubaGiorniSpProduttivi > 0 ? costoAllocatoTotale / ubaGiorniSpProduttivi : 0;
-
-        return {
-          specie: sp,
-          percentualeSulTotale: ubaGiorniTotaliAzienda > 0 ? (ubaGiorniSp / ubaGiorniTotaliAzienda * 100) : 0,
-          costoDirettoSpecie: round2(costoDirettoSpecie),
-          quotaGeneraliSpecie, quotaBovinoOvinoSpecie, quotaBovinoSuinoSpecie, quotaSuinoOvinoSpecie,
-          costoAllocatoTotale,
-          ubaGiorniSpProduttivi: round2(ubaGiorniSpProduttivi),
-          incidenzaUbaGiorno: Math.round(incidenzaUbaGiorno * 1000000) / 1000000,
-        };
-      }).filter(Boolean);
-
-      // Tasso aziendale complessivo (per il riepilogo in alto — resta utile come vista d'insieme)
-      const tassoSemplice = ubaGiorniTotaliAzienda > 0 ? (costiTotali - valoreRiformaTotale) / ubaGiorniTotaliAzienda : 0;
-      const tassoRettificatoAziendale = ubaGiorniProduttiviAzienda > 0 ? (costiTotali - valoreRiformaTotale) / ubaGiorniProduttiviAzienda : 0;
-      const perditaSpalmata = round2((tassoRettificatoAziendale - tassoSemplice) * ubaGiorniProduttiviAzienda);
-      const tasso = {
-        tassoSemplice: Math.round(tassoSemplice * 1000000) / 1000000,
-        tassoRettificato: Math.round(tassoRettificatoAziendale * 1000000) / 1000000,
-        perditaSpalmata,
-        ubaGiorniProduttivi: round2(ubaGiorniProduttiviAzienda),
-        ubaGiorniImproduttivi: round2(ubaGiorniImproduttiviAzienda),
-      };
-
-      // Costo per ogni animale/unità: usa il tasso SPECIFICO della sua specie (incidenzaUbaGiorno),
-      // coerente con l'allocazione per specie qui sopra — non più il tasso aziendale unico.
-      const mappaIncidenzaPerSpecie = new Map(perSpecie.map(p => [p.specie, p.incidenzaUbaGiorno]));
-      const costoPerAnimale = righeUba.map(r => {
-        const tassoSpecie = mappaIncidenzaPerSpecie.get(r.specie) ?? tasso.tassoRettificato;
-        // Animale uscito senza ricavo (morto): il suo costo dell'anno è già dentro il tasso dei
-        // capi rimasti (che si dividono i costi solo tra i produttivi), quindi qui vale 0 —
-        // altrimenti sarebbe contato due volte (corretto il 03/10/2026 su richiesta del Dott. Bizzarri).
-        if (r.categoria_contabile === "IMPRODUTTIVO_USCITO") return { ...r, costo_mantenimento: 0 };
-        return { ...r, costo_mantenimento: round2(r.uba_giorni * tassoSpecie) };
-      });
-
-      setRisultato({ anno, costiOrdinari, costoAmmortamenti, costiTotali, valoreRiformaTotale, tasso, perSpecie, costoPerAnimale, righeUba, costiAltreSpecie, competenza });
+      setRisultato(calcolato);
       // Versione 308: composizione per Area e Centro di Costo, animali in stalla e prezzi proposti (un errore qui non ferma il calcolo)
       setErroreExtra("");
       try {
@@ -302,19 +332,7 @@ export default function ReportCosti({ anno }) {
       // Versione 236: tutto il salvataggio avviene nel database in UN'UNICA operazione (funzione
       // ci_salva_costi_anno): o si salva tutto, o non cambia niente. Prima la cancellazione dei dati
       // vecchi non era controllata e un errore a metà lasciava l'anno vuoto o salvato in parte.
-      const tasso = {
-        costi_totali: risultato.costiTotali, valore_riforma_totale: risultato.valoreRiformaTotale,
-        uba_giorni_produttivi: risultato.tasso.ubaGiorniProduttivi, uba_giorni_improduttivi: risultato.tasso.ubaGiorniImproduttivi,
-        tasso_base: risultato.tasso.tassoSemplice, perdita: risultato.tasso.perditaSpalmata, tasso_rettificato: risultato.tasso.tassoRettificato,
-      };
-      const righe = risultato.costoPerAnimale.map(r => ({
-        animale_id: r.animale_id || null, lotto_id: r.lotto_id || null, unita_nr: r.unita_nr || null,
-        specie: r.specie, categoria_contabile: r.categoria_contabile, uba_giorni: r.uba_giorni,
-        costo_mantenimento: r.costo_mantenimento, costo_totale_anno: r.costo_mantenimento,
-      }));
-      const { data: salvate, error } = await supabase.rpc("ci_salva_costi_anno", { p_anno: anno, p_tasso: tasso, p_righe: righe });
-      if (error) throw new Error(`${error.message}${/function|funzione|ci_salva_costi_anno/i.test(error.message) ? "\n\nIl database non ha ancora la funzione della versione 236: lanciare il file contabilita_strutture_v236.sql." : ""}\n\nNiente è stato cambiato: i dati salvati prima sono ancora quelli.`);
-      if (salvate !== righe.length) throw new Error(`Salvate ${salvate} righe invece di ${righe.length}: controllare.`);
+      const salvate = await registraCostiAnno(risultato); // versione 427: stessa registrazione, spostata fuori dalla pagina
       setSalvato(true);
       alert(`✓ Costo salvato per l'anno ${anno}: ${salvate} animali/unità.\n\nRicordarsi di rifare l'elaborazione del «Report Riproduttori».`);
     } catch (err) {
@@ -366,18 +384,19 @@ export default function ReportCosti({ anno }) {
       <div style={{ ...scheda, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button onClick={calcola} disabled={calcolando}
           style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-          {calcolando ? "Calcolo..." : `📊 Calcola il ${anno}`}
+          {calcolando ? "Calcolo..." : puoRegistrare ? `📊 Calcola il ${anno}` : `📊 Mostra i costi del ${anno}`}
         </button>
-        {/* Versione 279 (decisione del Dott. Bizzarri del 23/10/2026): Salva accanto a Calcola */}
-        <button onClick={salvaRisultato} disabled={!risultato || salvando || salvato}
+        {/* Versione 279 (decisione del Dott. Bizzarri del 23/10/2026): Salva accanto a Calcola. Versione 427: solo in «Aggiornamento dei costi» */}
+        {puoRegistrare && <button onClick={salvaRisultato} disabled={!risultato || salvando || salvato}
           style={{ background: !risultato ? "#bbb" : salvato ? C.green : "#B86E00", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: risultato && !salvato ? "pointer" : "default" }}>
           {salvando ? "Salvataggio..." : salvato ? `✓ Salvato l'anno ${risultato?.anno}` : risultato ? `💾 Salva il calcolo del ${risultato.anno}` : "💾 Salva (prima calcolare)"}
-        </button>
-        {risultato && !salvato && <span style={{ fontSize: 12, fontWeight: 700, color: "#B86E00" }}>Calcolo non ancora salvato: senza salvare non entra nei costi dei capi</span>}
+        </button>}
+        {puoRegistrare && risultato && !salvato && <span style={{ fontSize: 12, fontWeight: 700, color: "#B86E00" }}>Calcolo non ancora salvato: senza salvare non entra nei costi dei capi</span>}
         {risultato && <button onClick={esporta} style={{ marginLeft: "auto", background: C.green, color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>📥 Esporta Excel</button>}
       </div>
 
-      {!risultato && !calcolando && <p style={spiega}>Scegliere l'anno e premere «Calcola»: il programma divide tutti i costi dell'anno tra bovini, suini e ovini e mostra quanto costa ogni specie, di cosa è fatto il costo, che cosa resta fuori e quanto valgono gli animali in stalla.</p>}
+      {!risultato && !calcolando && !puoRegistrare && <p style={spiega}>Scegliere l'anno e premere «Mostra i costi»: il programma rifà il conto con i dati di oggi e lo mostra, senza registrare niente (si registra in «Aggiornamento dei costi»). Divide tutti i costi dell'anno tra bovini, suini e ovini e mostra quanto costa ogni specie, di cosa è fatto il costo, che cosa resta fuori e quanto valgono gli animali in stalla.</p>}
+      {!risultato && !calcolando && puoRegistrare && <p style={spiega}>Scegliere l'anno e premere «Calcola»: il programma divide tutti i costi dell'anno tra bovini, suini e ovini e mostra quanto costa ogni specie, di cosa è fatto il costo, che cosa resta fuori e quanto valgono gli animali in stalla.</p>}
 
       {risultato && (
         <>

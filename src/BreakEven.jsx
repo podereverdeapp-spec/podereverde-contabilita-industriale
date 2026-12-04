@@ -13,13 +13,19 @@ import { usaPaginaBreakEven, Intestazione, Titolo, Avviso, Dato, Schede, riquadr
 const testo = (n, d = 2) => (n === null || n === undefined || !Number.isFinite(n) ? "" : String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ","));
 const NOME_MADRI = { bovino: "vacche", suino: "scrofe", ovino: "pecore" }, NOME_MASCHI = { bovino: "tori", suino: "verri", ovino: "arieti" };
 
+// Versione 427 (Dott. Bizzarri 04/12/2026 ore 14:39, scelta «B»): la scheda della specie scelta restano finché il programma è aperto,
+// anche tornando ai pulsanti, come anno e prezzi del Prezzo di Pareggio (scelta delle 13:16). Ricaricando la pagina o
+// chiudendo il programma si riparte da capo. Niente nel database.
+const ricordo = { scheda: "bovino" };
+
 export default function BreakEven({ onNavigate }) {
   const { s, calc } = usaPaginaBreakEven();
-  const [scheda, setScheda] = useState("bovino");
+  const [scheda, setSchedaStato] = useState(ricordo.scheda);
+  const setScheda = v => { ricordo.scheda = v; setSchedaStato(v); };
   return (
     <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }}>
       <Intestazione s={s} onNavigate={onNavigate} titolo="⚖️ Break Even"
-        sottotitolo="Analisi preventiva: si scrive un prezzo di vendita e si cambiano le leve; il programma calcola, sui costi del periodo, quanti capi servono per andare in pari, sulla carcassa e sul capo vivo, e quanto la produzione è lontana dal pareggio." />
+        sottotitolo={'Qui si prova il futuro. Si sceglie la specie (o l\'azienda intera), si scrive il prezzo a cui si vende e si cambiano le "leve" (peso, nati per parto, mortalità, mesi in azienda, costi…): ogni campo parte dal valore vero del periodo. Il programma dice quanti capi bisogna vendere per coprire tutti i costi, sulla carcassa e sul capo vivo, quanti se ne producono davvero, quanto si guadagna o si perde e quale prezzo pareggerebbe la produzione di oggi. I valori cambiati valgono in tutte le pagine del Break Even finché non si ripristinano.'} /* versione 427: testo approvato il 04/12/2026 ore 12:30 */ />
       {calc && <>
         <Schede attiva={scheda} scegli={setScheda} voci={[...SPECIE.map(sp => [sp, NOMI[sp], COLORE[sp]]), ["azienda", "Azienda intera"]]} />
         {scheda === "azienda" ? <Azienda calc={calc} /> : <Specie s={s} calc={calc} specie={scheda} />}

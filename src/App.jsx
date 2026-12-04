@@ -390,13 +390,15 @@ const MENU = [
     // leggono la stessa fotografia dei dati e le stesse leve (stato condiviso in statoBreakEven.js)
     { tipo: "sottocartella", id: "sub-costi-break-even", label: "Analisi Break Even", icon: "⚖️", voci: [
       { id: "istr-break-even", label: "Istruzioni del Break Even", icon: "📖" },
+      // Versione 427 (Dott. Bizzarri 04/12/2026 ore 13:00, scelta «A»): stesso ordine dei pulsanti della pagina
+      // Break Even (11:55), poi le tre voci dell'Analisi delle Criticità
       { id: "prezzo-pareggio", label: "Prezzo di Pareggio", icon: "🎯" },
-      { id: "be-fotografia-dati", label: "Fotografia dei dati", icon: "📋" },
       { id: "break-even", label: "Break Even", icon: "⚖️" },
+      { id: "be-fotografia-dati", label: "Fotografia dei dati", icon: "📋" },
+      { id: "be-fotografie", label: "Fotografie e controllo", icon: "📸" },
       { id: "be-strutture", label: "Strutture necessarie", icon: "🏠" },
       { id: "be-nati-comprati", label: "Nati o comprati", icon: "🐄" },
       { id: "be-anomalie", label: "Anomalie e interventi", icon: "🚩" },
-      { id: "be-fotografie", label: "Fotografie e controllo", icon: "📸" },
     ] },
     { tipo: "sottocartella", id: "sub-costi-cespiti", label: "Libro Cespiti", icon: "🏗️", voci: [
       { id: "istr-cespiti", label: "Istruzioni del Libro Cespiti", icon: "📖" }, // versione 317 (28/10/2026)
@@ -690,9 +692,13 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // Versione 373: chi esce dalla pagina «Accessi» con schede non salvate viene avvisato prima (ordine del Dott. Bizzarri delle 21:28)
   const [accessiInSospeso, setAccessiInSospeso] = useState([]);
   const [uscitaDaAccessi, setUscitaDaAccessi] = useState(null);
+  // Versione 427 (Dott. Bizzarri 04/12/2026 ore 13:21, scelta «A»): chiedere di nuovo la pagina già aperta
+  // (es. «Apri la sezione» nel menu mentre si è sui pulsanti del Break Even) la fa ripartire dal suo inizio.
+  const [riaperture, setRiaperture] = useState(0);
   function vaiA(pageId, forza = false) {
     if (!puo(pageId)) return; // versione 337: pagina non data a questa persona
     if (!forza && tab === "accessi" && pageId !== "accessi" && accessiInSospeso.length) { setUscitaDaAccessi(pageId); return; }
+    if (pageId === tab) setRiaperture(n => n + 1);
     setTab(pageId);
     const posizione = cartellaDiPagina(pageId);
     if (posizione) {
@@ -745,7 +751,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       case "istr-break-even": return <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />;
       case "istr-quando-macellare": return <DocumentoIstruzioni doc={ISTRUZIONI_QUANDO_MACELLARE} />;
       case "istr-cespiti": return <DocumentoIstruzioni doc={ISTRUZIONI_CESPITI} />;
-      case "costi": return <SezioneReportCosti />;
+      case "costi": return <SezioneReportCosti vaiA={naviga} puoAggiornare={puo("aggiornamento-costi")} />; /* versione 427 */
       case "vendite-per-anno": return <VenditePerAnno />;
       case "prezzo-pareggio": return <PrezzoPareggio />;
       case "be-fotografia-dati": return <FotografiaDati onNavigate={naviga} />;
@@ -770,7 +776,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 426</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 427</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -979,10 +985,10 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="426" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="427" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
-        {inSezioneCosti && <AnalisiCostiRicavi paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} daAggiornare={daAggiornareCosti} pagina={paginaSezioneCosti} sezioni={menuVisibile.filter(m => m.id !== "cart-costi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
+        {inSezioneCosti && <AnalisiCostiRicavi paginaAperta={tab} riaperture={riaperture} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} daAggiornare={daAggiornareCosti} pagina={paginaSezioneCosti} sezioni={menuVisibile.filter(m => m.id !== "cart-costi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {inSezioneReport && <ReportAnalisiSezione paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} pagina={paginaSezioneReport} sezioni={menuVisibile.filter(m => m.id !== "cart-report-analisi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
@@ -1015,7 +1021,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-cespiti" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_CESPITI} />}
         {tab === "uba" && <ReportUba onVediScheda={vaiAllaSchedaAnimale} />}
         {tab === "istr-report-costi" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_REPORT_COSTI} />}
-        {tab === "costi" && !inSezioneCosti && <SezioneReportCosti />}
+        {tab === "costi" && !inSezioneCosti && <SezioneReportCosti vaiA={vaiA} puoAggiornare={puo("aggiornamento-costi")} />}
         {tab === "istr-quando-macellare" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_QUANDO_MACELLARE} />}
         {tab === "grafico-macellazioni" && !inSezioneCosti && <QuandoMacellare />}
         {tab === "prezzo-pareggio" && !inSezioneCosti && <PrezzoPareggio />}

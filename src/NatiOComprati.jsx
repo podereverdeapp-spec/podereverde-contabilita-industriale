@@ -14,9 +14,15 @@ const TEMPI = {
   ovino: "Un'agnella partorisce la prima volta verso i 12–18 mesi: i cambiamenti si vedono nelle vendite dopo circa un anno e mezzo.",
 };
 
+// Versione 427 (Dott. Bizzarri 04/12/2026 ore 14:39, scelta «B»): la scheda della specie scelta restano finché il programma è aperto,
+// anche tornando ai pulsanti, come anno e prezzi del Prezzo di Pareggio (scelta delle 13:16). Ricaricando la pagina o
+// chiudendo il programma si riparte da capo. Niente nel database.
+const ricordo = { scheda: "bovino" };
+
 export default function NatiOComprati({ onNavigate }) {
   const { s, calc } = usaPaginaBreakEven();
-  const [scheda, setScheda] = useState("bovino");
+  const [scheda, setSchedaStato] = useState(ricordo.scheda);
+  const setScheda = v => { ricordo.scheda = v; setSchedaStato(v); };
   return (
     <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }}>
       <Intestazione s={s} onNavigate={onNavigate} titolo="🐄 Nati o comprati"

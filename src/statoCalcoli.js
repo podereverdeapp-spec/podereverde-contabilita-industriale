@@ -119,7 +119,24 @@ export async function statoCalcoli() {
   if (vendite) motivi.push(`${vendite} cambiamenti nelle fatture di vendita`);
   if (prezziRiforma) motivi.push(`${prezziRiforma} prezzi di riforma cambiati`);
   const riproduttori = { elaboratoAt: riproduttoriAt, daRifare: motivi.length > 0, motivi };
-  return { anni: risultato, riproduttori };
+
+  // Versione 427 (scelta «c» del Dott. Bizzarri del 04/12/2026 ore 10:40): l'anno in corso mai calcolato conta
+  // come cosa da fare solo quando il programma ha costi di quell'anno: la prima fattura d'acquisto (PASSIVA) o il
+  // primo costo diretto con data in quell'anno. Vendite, fatture da emettere o da ricevere e quote di ammortamento
+  // non contano. L'anno viene dalla data del computer.
+  const annoCorrente = new Date().getFullYear();
+  let annoNuovo = null;
+  if (!salvati.has(annoCorrente)) {
+    const inizio = `${annoCorrente}-01-01`, fine = `${annoCorrente}-12-31`;
+    const [f, c] = await Promise.all([
+      supabase.from("ci_fatture").select("id").eq("tipo", "PASSIVA").gte("data", inizio).lte("data", fine).limit(1),
+      supabase.from("ci_costi_diretti").select("id").gte("data", inizio).lte("data", fine).limit(1),
+    ]);
+    if (f.error) throw new Error(f.error.message);
+    if (c.error) throw new Error(c.error.message);
+    annoNuovo = { anno: annoCorrente, haCosti: (f.data || []).length > 0 || (c.data || []).length > 0 };
+  }
+  return { anni: risultato, riproduttori, annoNuovo };
 }
 
 // Testo breve per l'avviso in cima al programma (null se è tutto aggiornato)
@@ -131,6 +148,7 @@ export function testoAvvisoCalcoli(stato) {
   const anni = l => (l.length === 1 ? `dell'anno ${l[0]}` : `degli anni ${l.join(", ")}`);
   if (daRifare.length) parti.push(`dopo l'ultimo calcolo sono cambiati dati che entrano nei costi ${anni(daRifare)}`);
   if (sconosciuti.length) parti.push(`i calcoli ${anni(sconosciuti)} sono precedenti al registro delle modifiche`);
+  if (stato.annoNuovo?.haCosti) parti.push(`l'anno ${stato.annoNuovo.anno} ha costi caricati ma non è mai stato calcolato`); // versione 427
   if (stato.riproduttori.daRifare) parti.push("l'elaborazione del Report Riproduttori non è aggiornata");
   return parti.length ? `Occorre ricalcolare i costi: ${parti.join("; ")}.` : null;
 }
