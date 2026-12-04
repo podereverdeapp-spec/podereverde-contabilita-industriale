@@ -40,6 +40,12 @@ export const ICONE = {
   ciotola: <><path d="M3 11h18a9 9 0 0 1-18 0z" /><path d="M8 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4" /></>,
   pecora: <><circle cx="12" cy="12" r="6" /><path d="M6 12H3M21 12h-3M9 18v3M15 18v3M10 11h.5M13.5 11h.5" /></>,
   pec: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /><circle cx="18" cy="17" r="4" fill="#fff" /><path d="M18 15v2.2M18 19v.1" /></>,
+  // versione 425: icone della sezione «Report di analisi» (approvate dal Dott. Bizzarri il 04/12/2026 ore 09:35, immagine icone_report_analisi.png)
+  maiale: <><ellipse cx="12" cy="13" rx="8" ry="6" /><ellipse cx="12" cy="14.5" rx="3" ry="2" /><path d="M10.8 14.5h.1M13.1 14.5h.1M6 8.5L5 5l3.5 2M18 8.5L19 5l-3.5 2M8.5 11h.1M15.5 11h.1" /></>,
+  spiga: <><path d="M12 21V6" /><path d="M12 6c-2-1-2-3 0-4 2 1 2 3 0 4z" /><path d="M12 10c-3 0-4-2-4-4 2 0 4 1 4 4zM12 10c3 0 4-2 4-4-2 0-4 1-4 4z" /><path d="M12 14c-3 0-4-2-4-4 2 0 4 1 4 4zM12 14c3 0 4-2 4-4-2 0-4 1-4 4z" /><path d="M12 18c-3 0-4-2-4-4 2 0 4 1 4 4zM12 18c3 0 4-2 4-4-2 0-4 1-4 4z" /></>,
+  bilancia: <><path d="M12 3v18M7 21h10M4 7h16M12 5v2" /><path d="M6 7l-3 7c0 1.7 1.3 3 3 3s3-1.3 3-3z" /><path d="M18 7l-3 7c0 1.7 1.3 3 3 3s3-1.3 3-3z" /></>,
+  libro: <><path d="M3 5c3-1 6-1 9 1v14c-3-2-6-2-9-1z" /><path d="M21 5c-3-1-6-1-9 1v14c3-2 6-2 9-1z" /></>,
+  ingranaggio: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /><circle cx="12" cy="12" r="6.5" /></>,
 };
 
 export function Icona({ nome, colore = S.verde, misura = 40, tratto = 1.8 }) {

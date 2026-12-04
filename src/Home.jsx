@@ -11,7 +11,7 @@ const FUNZIONI = [
   { chiave: "chi-sono", icona: "persona", righe: ["Chi sono.", "Cosa faccio."] },
   { chiave: "costi", icona: "monete", righe: ["Analisi dei costi", "e dei ricavi"], pagina: "analisi-costi-ricavi" }, // versione 424: collegato alla pagina a pulsanti della sezione (scelta «A» del Dott. Bizzarri del 03/12/2026 ore 22:03)
   { chiave: "posta", icona: "busta", righe: ["Posta"], pagina: "posta" }, // versione 414: collegato (Posta con Mail e PEC)
-  { chiave: "report", icona: "barre", righe: ["Report di", "analisi"] },
+  { chiave: "report", icona: "barre", righe: ["Report di", "analisi"], pagina: "report-analisi" }, // versione 425: collegato alla pagina a pulsanti della sezione (giro approvato il 04/12/2026 ore 10:58)
   { chiave: "prezzi", icona: "etichetta", righe: ["Controllo", "prezzi"], pagina: "controllo-prezzi" }, // versione 420: collegato (decisioni del 03/12/2026)
   { chiave: "contabilita", icona: "calendario", righe: ["Gestione", "contabilità"] },
   { chiave: "aziendale", icona: "palazzo", righe: ["Gestione", "aziendale"] },

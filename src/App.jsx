@@ -159,6 +159,8 @@ import { contaPostaDaAprire } from "./Posta"; // versione 364
 import PostaDueSchede, { statoPec } from "./PostaPec"; // versione 414: Posta con le schede «Mail» e «PEC»
 import Home from "./Home"; // versione 412
 import ArchivioDocumenti from "./ArchivioDocumenti"; // versione 413
+import ReportAnalisiSezione, { PAGINE_SEZIONE_REPORT } from "./ReportAnalisiSezione"; // versione 425: cornice della sezione «Report di analisi» (giro approvato il 04/12/2026 ore 10:58)
+import ParametriReport from "./ParametriReport"; // versione 425: «Parametri dei calcoli» in sola lettura (decisione del 04/12/2026 ore 09:30, «A»)
 import AnalisiCostiRicavi, { PAGINE_SEZIONE_COSTI } from "./AnalisiCostiRicavi"; // versione 424: cornice della sezione (ordine del 03/12/2026 ore 21:03)
 import ControlloPrezzi from "./ControlloPrezzi"; // versione 420
 import { leggiBilanci } from "./archivioSocieta"; // versione 415
@@ -192,8 +194,10 @@ const MENU = [
   ]},
   // Versione 239: Report di Analisi (cosa va, cosa non va, cause e interventi), richiesti il 09/10/2026
   { tipo: "cartella", id: "cart-report-analisi", label: "Report di Analisi", icon: "🧭", contenuto: [
+    { tipo: "voce", id: "report-analisi", label: "Apri la sezione", icon: "🧭" }, // versione 425: pagina a pulsanti della sezione (prima voce: la apre anche «Vai a un'altra sezione»)
     { tipo: "voce", id: "istr-report-analisi", label: "Istruzioni", icon: "📖" },
     { tipo: "voce", id: "glossario-report", label: "Glossario dei report", icon: "🔤" }, // versione 421
+    { tipo: "voce", id: "parametri-report", label: "Parametri dei calcoli", icon: "⚙️" }, // versione 425
     { tipo: "voce", id: "analisi-suini", label: "Suini", icon: "🐖" },
     { tipo: "voce", id: "analisi-bovini", label: "Bovini", icon: "🐄" },
     { tipo: "voce", id: "analisi-ovini", label: "Ovini", icon: "🐑" },
@@ -714,6 +718,21 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
 
   // versione 424 (ordine del 03/12/2026 ore 21:16): ogni pagina della sezione si apre dentro la cornice, anche dal menu a tendina e dalla Home
   const inSezioneCosti = tab === "analisi-costi-ricavi" || (PAGINE_SEZIONE_COSTI.has(tab) && puo("analisi-costi-ricavi")); // versione 424: chi non ha la sezione (es. Report Ricavi da Emissione Fatture) vede la pagina come prima (ricontrollo, difetto D3)
+  // versione 425: ogni pagina della sezione «Report di analisi» si apre dentro la sua cornice, anche dal menu a tendina (caso brutto 4 del giro)
+  const inSezioneReport = tab === "report-analisi" || (PAGINE_SEZIONE_REPORT.has(tab) && puo("report-analisi"));
+  function paginaSezioneReport(id) {
+    switch (id) {
+      case "istr-report-analisi": return <IstruzioniReportAnalisi />;
+      case "glossario-report": return <GlossarioReport />;
+      case "parametri-report": return <ParametriReport />;
+      case "analisi-suini": return <ReportAnalisi key="suino" specie="suino" costi={costiPerReport} />;
+      case "analisi-bovini": return <ReportAnalisi key="bovino" specie="bovino" costi={costiPerReport} />;
+      case "analisi-ovini": return <ReportAnalisi key="ovino" specie="ovino" costi={costiPerReport} />;
+      case "analisi-break-even": return <ReportBreakEven onNavigate={vaiA} costi={costiPerReport} />;
+      case "analisi-coltivazioni": return <ReportAnalisiColtivazioni />;
+      default: return null;
+    }
+  }
   // versione 424: le pagine di oggi aperte dentro la cornice «Analisi dei costi e dei ricavi» (stesse pagine e stessi parametri delle voci del menu)
   function paginaSezioneCosti(id, naviga) {
     switch (id) {
@@ -751,7 +770,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 424</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 425</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -846,7 +865,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {/* versione 415: niente strisce anche nell'Archivio (decisione del 01/12 ore 15:58) e nella Posta (decisione del 02/12 ore 13:16 e 13:26) */}
         {/* versione 420: niente strisce anche nel Controllo prezzi (giro approvato il 03/12 alle 12:31) */}
         {/* versione 424: niente strisce anche nella sezione «Analisi dei costi e dei ricavi» (decisione del 02/12 ore 16:38, «A») */}
-        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && !inSezioneCosti && <>
+        {/* versione 425: niente strisce anche nella sezione «Report di analisi» (decisione del Dott. Bizzarri del 04/12/2026 ore 11:37, «a») */}
+        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && !inSezioneCosti && !inSezioneReport && <>
         {vedeF24 && <StrisciaAvvisiF24 avvisi={avvisiF24} vaiA={vaiA} utente={utente} puoCaricare={puo("f24-arrivati")} puoConsultare={puo("consulta-f24")} />}
         {ritenuteDaVersare.length > 0 && tab !== "ritenute-acconto" && puo("ritenute-acconto") && (
           <div onClick={() => vaiA("ritenute-acconto")}
@@ -959,10 +979,11 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="424" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="425" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {inSezioneCosti && <AnalisiCostiRicavi paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} daAggiornare={daAggiornareCosti} pagina={paginaSezioneCosti} sezioni={menuVisibile.filter(m => m.id !== "cart-costi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
+        {inSezioneReport && <ReportAnalisiSezione paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} pagina={paginaSezioneReport} sezioni={menuVisibile.filter(m => m.id !== "cart-report-analisi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
         {tab === "passive" && <FatturePassive />}
@@ -1072,13 +1093,8 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "aggiornamento-costi" && !inSezioneCosti && <AggiornamentoCosti puoRiproduttori={puo("riproduttori")} onStato={st => { setStatoDeiCalcoli(st); setAvvisoCalcoli(testoAvvisoCalcoli(st)); }} />}
         {tab === "istr-aggiornamento-costi" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_AGGIORNAMENTO_COSTI} />}
         {tab === "istr-break-even" && !inSezioneCosti && <DocumentoIstruzioni doc={ISTRUZIONI_BREAK_EVEN} />}
-        {tab === "istr-report-analisi" && <IstruzioniReportAnalisi />}
-        {tab === "glossario-report" && <GlossarioReport />}
-        {tab === "analisi-suini" && <ReportAnalisi key="suino" specie="suino" costi={costiPerReport} />}
-        {tab === "analisi-bovini" && <ReportAnalisi key="bovino" specie="bovino" costi={costiPerReport} />}
-        {tab === "analisi-ovini" && <ReportAnalisi key="ovino" specie="ovino" costi={costiPerReport} />}
-        {tab === "analisi-break-even" && <ReportBreakEven onNavigate={vaiA} costi={costiPerReport} />}
-        {tab === "analisi-coltivazioni" && <ReportAnalisiColtivazioni />}
+        {/* versione 425: fuori dalla cornice solo per chi non ha la sezione «Report di analisi» */}
+        {!inSezioneReport && paginaSezioneReport(tab)}
         {tab === "istr-studi" && <IstruzioniStudi />}
         {tab === "istr-coltivazioni" && <IstruzioniColtivazioni />}
         {tab === "istr-modelli4" && <IstruzioniModelli4 />}
