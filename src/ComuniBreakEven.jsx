@@ -5,6 +5,7 @@ import { formattaEuro, formattaNumero } from "./parsingUtils";
 import { statoCalcoli, testoAvvisoCalcoli } from "./statoCalcoli";
 import { useStatoBreakEven, caricaSeServe, impostaPeriodo, impostaScenario, calcoloCorrente } from "./statoBreakEven";
 import { elencoPeriodi, ETICHETTE } from "./analisiBreakEven";
+import { caricaValoriReport, VALORI_REPORT } from "./valoriReport"; // versione 426: fieno, ballone e svezzamento dalla pagina «Parametri»
 
 export const COLORE = { bovino: C.bovini, suino: C.suini, ovino: C.ovini };
 export const NOMI = ETICHETTE;
@@ -39,7 +40,8 @@ export function Avviso({ children, tipo = "giallo" }) {
 // Intestazione + scelta del periodo e dello scenario (uguale in tutte le pagine): restituisce il calcolo corrente
 export function usaPaginaBreakEven() {
   const s = useStatoBreakEven();
-  useEffect(() => { caricaSeServe(); }, []);
+  const [, setLettura] = useState(VALORI_REPORT.lettura); // versione 426: si ridisegna a ogni lettura dei valori (anche alla riapertura)
+  useEffect(() => { caricaSeServe(); caricaValoriReport().finally(() => setLettura(VALORI_REPORT.lettura)); }, []);
   return { s, calc: calcoloCorrente(s) };
 }
 

@@ -32,6 +32,8 @@ export function m2SuinoIngrasso(peso) {
   for (const [fino, m2] of [[10, 0.15], [20, 0.2], [30, 0.3], [50, 0.4], [85, 0.55], [110, 0.65]]) if (peso <= fino) return m2;
   return 1.0;
 }
+// Versione 426: pesoSvezzamento dei bovini, fienoPerUbaGiorno e pesoBallone qui sotto sono solo i valori di partenza;
+// quelli in uso si leggono dalla pagina «Parametri» (valoriReport.js li scrive in questo oggetto dopo la lettura).
 export const PARAMETRI_PARTENZA = {
   bovino: { madri: 7, tori: 10, pesoSvezzamento: 200 },
   suino: { madri: 2.25, tori: 6, pesoSvezzamento: 0 },

@@ -61,7 +61,7 @@ function alternativeBovini(x) {
   // 1. Solo ingrasso di vitelli comprati, con i posti di oggi (anche quelli delle madri)
   if (L.acquisto > 0) {
     const es = esistenteBovini();
-    const pesoMedio = ((PARAMETRI_PARTENZA.bovino.pesoSvezzamento || 200) + (R.pesoVivo || 0)) / 2;
+    const pesoMedio = ((PARAMETRI_PARTENZA.bovino.pesoSvezzamento || 200) /* versione 426: valore della pagina «Parametri» */ + (R.pesoVivo || 0)) / 2;
     const m2 = m2BovinoIngrasso(pesoMedio) || 4;
     const posti = Math.floor((es.ingrasso.coperta + es.riproduttori.coperta) / m2);
     const capiAnno = L.permanenza > 0 ? Math.floor(posti * 12 / L.permanenza) : null;

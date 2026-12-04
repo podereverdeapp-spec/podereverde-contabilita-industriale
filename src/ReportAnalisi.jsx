@@ -4,7 +4,9 @@
 // Sola lettura: nessuna scrittura nel database.
 import { useEffect, useMemo, useState } from "react";
 import { C, FONT } from "./style";
-import { caricaDatiReport, analisiSpecie, AREE, AREE_KG, GRUPPI, gruppoDi, it, SOGLIA_SEGNALE } from "./calcoloReportAnalisi";
+import { caricaDatiReport, analisiSpecie, AREE, AREE_KG, GRUPPI, gruppoDi, it } from "./calcoloReportAnalisi";
+import { VALORI_REPORT, numeroIt } from "./valoriReport"; // versione 426: soglia e minimo dei segnali dalla pagina «Parametri»
+const sogliaTesto = () => numeroIt(VALORI_REPORT.report_soglia_segnale_percento); // senza arrotondare (10,25 resta 10,25)
 import { Intestazione, Sezione, Riquadri, Buoni, Critiche, Segnali, Avvisi, BarreOrdinate, Cascata, COLORI_GRUPPO, SALE, stileTabella as T } from "./ReportAnalisiParti";
 import RigaCostiReport from "./RigaCostiReport"; // versione 423: riga «Costi da ricalcolare» in cima al report
 import StudioBovini from "./StudioBovini"; // versione 296: «Acquistare o far nascere?» in coda al report dei bovini
@@ -106,7 +108,7 @@ function Contenuto({ r, vociAperte, setVociAperte }) {
         sottotitolo="Prima le criticità alte, ordinate per quanto valgono. Le cause hanno un bollino: dimostrata (si vede nei dati), probabile (i dati la indicano), ipotesi (da verificare).">
         <Critiche voci={r.critiche} grafico={<GraficoEta eta={r.eta} prezzo={P} />} />
       </Sezione>
-      <Sezione titolo={`Cosa è cambiato di più del ${it(SOGLIA_SEGNALE * 100, 0)}% rispetto all'anno prima`} sottotitolo="Aree il cui costo per UBA è cresciuto oltre la soglia: sono i segnali nuovi da tenere d'occhio.">
+      <Sezione titolo={`Cosa è cambiato di più del ${sogliaTesto()}% rispetto all'anno prima`} sottotitolo="Aree il cui costo per UBA è cresciuto oltre la soglia: sono i segnali nuovi da tenere d'occhio.">
         <Segnali voci={r.segnali} />
       </Sezione>
 
@@ -150,7 +152,7 @@ function Contenuto({ r, vociAperte, setVociAperte }) {
         <Avvisi voci={r.affidabilita} vuoto="Nessun problema noto nei dati." />
       </Sezione>
       <p style={{ fontSize: 12, color: C.muted, marginTop: 24 }}>
-        Regole: euro per UBA = costi dell'anno attribuiti {nomi.ai} (senza macello e lavorazioni) diviso le UBA medie. Euro per kg = vita intera dei capi all'ingrasso macellati nell'anno e pesati; le riforme sono escluse. Segnali: aumenti oltre il {it(SOGLIA_SEGNALE * 100, 0)}% e oltre 200 € nell'anno.
+        Regole: euro per UBA = costi dell'anno attribuiti {nomi.ai} (senza macello e lavorazioni) diviso le UBA medie. Euro per kg = vita intera dei capi all'ingrasso macellati nell'anno e pesati; le riforme sono escluse. Segnali: aumenti oltre il {sogliaTesto()}% e oltre {numeroIt(VALORI_REPORT.report_segnale_minimo_euro)} € nell'anno (valori della pagina «Parametri»).
       </p>
     </>
   );

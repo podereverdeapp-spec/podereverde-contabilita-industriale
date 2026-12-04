@@ -48,6 +48,13 @@ export const AUTORIZZAZIONI = [
     spiega: "Nell'Archivio documenti aggiunge classi nuove, corregge il nome delle classi e delle sottocartelle che contengono già documenti. Le sottocartelle le aggiunge chi gestisce i conti; una sottocartella vuota la corregge o la toglie chi l'ha creata.",
     versione: 418,
   },
+  {
+    colonna: "puo_cambiare_parametri",
+    nome: "Può cambiare i parametri",
+    icona: "🎛️",
+    spiega: "Cambia i valori della pagina Parametri: soglie del Controllo prezzi e della ricerca, valori dei Report di analisi e del Break Even, prezzi di riforma, vite produttive, indirizzi delle mail. Senza, i valori si vedono ma non si cambiano.",
+    versione: 426,
+  },
 ];
 
 // L'elenco da mostrare: quelle descritte qui che il database conosce, più quelle del database non ancora descritte

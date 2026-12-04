@@ -17,8 +17,11 @@ import { fetchAllPages } from "./parsingUtils";
 import { caricaDatiBase, AREA_LAVORAZIONI } from "./calcoloBreakEven";
 import { allocaCostiPerSpecie } from "./calcoloAllocazioneSpecie";
 import { RIFERIMENTI } from "./riferimentiEsterni";
+import { caricaValoriReport, VALORI_REPORT } from "./valoriReport"; // versione 426
 
-export const SOGLIA_SEGNALE = 0.10;
+// Versione 426: la soglia e il minimo dei segnali si leggono dalla pagina «Parametri» (caricaDatiReport li aggiorna)
+export let SOGLIA_SEGNALE = VALORI_REPORT.report_soglia_segnale_percento / 100;
+export let SEGNALE_MINIMO_EURO = VALORI_REPORT.report_segnale_minimo_euro;
 export const NOMI = {
   suino: { plurale: "suini", Gli: "I suini", dei: "dei suini", ai: "ai suini", capi: "suini all'ingrasso", Plurale: "Suini" },
   bovino: { plurale: "bovini", Gli: "I bovini", dei: "dei bovini", ai: "ai bovini", capi: "bovini all'ingrasso", Plurale: "Bovini" },
@@ -70,6 +73,10 @@ async function tutte(tabella, colonne, ordine = "id") {
 }
 
 export async function caricaDatiReport() {
+  // versione 426: valori dei segnali dalla pagina «Parametri»
+  await caricaValoriReport();
+  SOGLIA_SEGNALE = VALORI_REPORT.report_soglia_segnale_percento / 100;
+  SEGNALE_MINIMO_EURO = VALORI_REPORT.report_segnale_minimo_euro;
   const base = await caricaDatiBase();
   const [articoli, fatture, fornitori, regole, cespiti, pesate, mandriaIntera, razze] = await Promise.all([
     tutte("ci_articoli_fattura", "id, fattura_id, descrizione, quantita, totale_riga, area, centro_costo, destinazione"),
@@ -481,7 +488,7 @@ export function analisiSpecie(dati, specie, anno) {
   // ── Segnali nuovi: aree per UBA peggiorate più del 10% ──
   if (c1) for (const a of AREE) {
     const v0 = perUba(c0, a), v1 = perUba(c1, a);
-    if (!(v1 > 0) || !(v0 > v1 * (1 + SOGLIA_SEGNALE)) || (v0 - v1) * c0.ubaMedie < 200) continue;
+    if (!(v1 > 0) || !(v0 > v1 * (1 + SOGLIA_SEGNALE)) || (v0 - v1) * c0.ubaMedie < SEGNALE_MINIMO_EURO) continue;
     const vv0 = c0.voci[a] || {}, vv1 = c1.voci[a] || {};
     const cause = Object.keys({ ...vv0, ...vv1 }).map(k => [k, (vv0[k] || 0) / c0.ubaMedie - (vv1[k] || 0) / c1.ubaMedie, vv1[k] || 0, vv0[k] || 0]).sort((x, y) => y[1] - x[1]).slice(0, 3).filter(x => x[1] > 0);
     let testo = `Da ${it(v1)} € a ${it(v0)} € per UBA. Le voci che crescono di più: ${cause.map(([k, , p, n]) => `${k} da ${it(p)} € a ${it(n)} €`).join("; ")}.`;

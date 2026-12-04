@@ -7,6 +7,7 @@ import { impostaStruttura, ripristinaStrutture } from "./statoBreakEven";
 import { FONTI, PARAMETRI_PARTENZA, UBA_CAPO, INVENTARIO_BOVINI, PASCOLI_BOVINI, esistenteBovini, m2BovinoIngrasso, m2SuinoIngrasso, fienoDelPeriodo } from "./struttureBreakEven";
 import { usaPaginaBreakEven, Intestazione, Titolo, Avviso, riquadro, th, td, sx, bottone, euro, numero, NOMI, COLORE } from "./ComuniBreakEven";
 import { leggiNumero } from "./analisiBreakEven";
+import { numeroIt } from "./valoriReport"; // versione 426: svezzamento scritto senza arrotondare
 
 export default function StruttureNecessarie({ onNavigate }) {
   const { s, calc } = usaPaginaBreakEven();
@@ -98,7 +99,7 @@ function Contenuto({ s, calc }) {
           <button onClick={ripristinaStrutture} style={bottone}>Ripristina i parametri</button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-          {casella({ k: "pesoMedioBovini", partenza: pesoMedioBov, l: "Peso medio dei bovini all'ingrasso (kg)", nota: "tra lo svezzamento (200 kg) e il peso vivo finale del capo tipo",  })}
+          {casella({ k: "pesoMedioBovini", partenza: pesoMedioBov, l: "Peso medio dei bovini all'ingrasso (kg)", nota: `tra lo svezzamento (${numeroIt(PARAMETRI_PARTENZA.bovino.pesoSvezzamento)} kg, si cambia in Parametri) e il peso vivo finale del capo tipo`,  })}
           {casella({ k: "m2BovIngrasso", partenza: m2Bov, l: "m² coperti per bovino all'ingrasso",  })}
           {casella({ k: "pesoMedioSuini", partenza: pesoMedioSui, l: "Peso medio dei suini all'ingrasso (kg)", nota: "metà del peso vivo finale",  })}
           {casella({ k: "m2SuiIngrasso", partenza: m2Sui, l: "m² per suino all'ingrasso",  })}

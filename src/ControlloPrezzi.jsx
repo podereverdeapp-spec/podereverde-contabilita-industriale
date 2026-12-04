@@ -16,7 +16,7 @@ import DaSistemare from "./DaSistemare";
 import IstruzioniPrezziAcquisto from "./IstruzioniPrezziAcquisto";
 import Glossario from "./Glossario";
 import ConfrontoProdotti from "./ConfrontoProdotti";
-import { RegolePulizia } from "./Parametri";
+import { RegolePulizia, puoCambiareParametri, AVVISO_SENZA_AUTORIZZAZIONE, numeroDaSalvare } from "./Parametri"; // versione 426: autorizzazione dei parametri
 
 const S = {
   fondo: "#E9F1F7", bordo: "#D9E3EC", testo: "#0D1F33", grigio: "#5B6B7C",
@@ -90,7 +90,9 @@ export function ParametriRicerca() {
   const [modifiche, setModifiche] = useState({});
   const [messaggio, setMessaggio] = useState(null);
   const [salvando, setSalvando] = useState(false);
+  const [puo, setPuo] = useState(undefined); // versione 426: autorizzazione «Può cambiare i parametri» (blocco vero nel database)
   async function carica() {
+    puoCambiareParametri().then(setPuo);
     const { data, error } = await supabase.from("ci_parametri").select("chiave, valore, descrizione").in("chiave", CHIAVI_PARAMETRI);
     if (error) { setMessaggio({ errore: true, testo: `I parametri non si leggono: ${error.message}` }); setRighe([]); return; }
     setRighe(CHIAVI_PARAMETRI.map(k => (data || []).find(r => r.chiave === k)).filter(Boolean));
@@ -99,18 +101,25 @@ export function ParametriRicerca() {
   async function salva() {
     const daSalvare = Object.entries(modifiche);
     if (!daSalvare.length) return;
+    // versione 426 (secondo ricontrollo del 04/12): i numeri si scrivono all'italiana, come nella pagina Parametri
+    // (virgola per i decimali, niente punto delle migliaia: prima «1.000» si salvava e il programma lo leggeva come 1)
+    const pronti = {};
     for (const [chiave, valore] of daSalvare) {
-      if (chiave === "ricerca_zona_consegna") { if (!String(valore).trim()) return setMessaggio({ errore: true, testo: "La zona di consegna non può restare vuota." }); }
-      else if (chiave === "prezzi_confronto_mesi_validita") { if (!(/^\d+$/.test(String(valore).trim()) && Number(valore) > 0)) return setMessaggio({ errore: true, testo: `«${(righe.find(r => r.chiave === chiave) || {}).descrizione || chiave}»: va scritto un numero intero di mesi maggiore di zero.` }); }
-      else if (!(/^\d+(\.\d+)?$/.test(String(valore).trim()) && Number(valore) > 0)) return setMessaggio({ errore: true, testo: `«${(righe.find(r => r.chiave === chiave) || {}).descrizione || chiave}»: va scritto un numero maggiore di zero (con zero il calcolo non usa il parametro).` });
+      const nome = (righe.find(r => r.chiave === chiave) || {}).descrizione || chiave;
+      if (chiave === "ricerca_zona_consegna") { if (!String(valore).trim()) return setMessaggio({ errore: true, testo: "La zona di consegna non può restare vuota." }); pronti[chiave] = String(valore).trim(); continue; }
+      let v;
+      try { v = numeroDaSalvare(chiave, nome, valore); } catch (e) { return setMessaggio({ errore: true, testo: `«${e.message.replace(/^"([^"]*)"/, "$1»")}` }); }
+      if (chiave === "prezzi_confronto_mesi_validita") { if (!(/^\d+$/.test(v) && Number(v) > 0)) return setMessaggio({ errore: true, testo: `«${nome}»: va scritto un numero intero di mesi maggiore di zero.` }); }
+      else if (!(Number(v) > 0)) return setMessaggio({ errore: true, testo: `«${nome}»: va scritto un numero maggiore di zero (con zero il calcolo non usa il parametro).` });
+      pronti[chiave] = v;
     }
     // Versione 420: la gravità alta deve restare sopra la media, contando anche il valore già salvato
-    const valoreDi = k => (k in modifiche ? modifiche[k] : ((righe || []).find(r => r.chiave === k) || {}).valore);
+    const valoreDi = k => (k in pronti ? pronti[k] : ((righe || []).find(r => r.chiave === k) || {}).valore);
     if (Number(valoreDi("prezzi_gravita_alta_euro")) <= Number(valoreDi("prezzi_gravita_media_euro"))) return setMessaggio({ errore: true, testo: "La soglia di gravità alta deve essere maggiore della soglia di gravità media." });
     setSalvando(true); setMessaggio(null);
     try {
-      for (const [chiave, valore] of daSalvare) {
-        const { data, error } = await supabase.from("ci_parametri").update({ valore: String(valore).trim(), updated_at: new Date().toISOString() }).eq("chiave", chiave).select("chiave");
+      for (const [chiave, valore] of Object.entries(pronti)) {
+        const { data, error } = await supabase.from("ci_parametri").update({ valore, updated_at: new Date().toISOString() }).eq("chiave", chiave).select("chiave");
         if (error) throw new Error(`errore su «${chiave}»: ${error.message}`);
         if (!data || !data.length) throw new Error(`«${chiave}» non è stato salvato (il database non ha cambiato la riga)`);
       }
@@ -125,19 +134,21 @@ export function ParametriRicerca() {
       <Scheda style={{ padding: "14px 18px" }}>
         <b style={{ fontSize: 15 }}>⚙️ Parametri della ricerca</b>
         <p style={{ fontSize: 12.5, color: S.grigio, margin: "6px 0 10px" }}>Zona e raggio servono al testo di ricerca dei fornitori alternativi (Variazione prezzi); le soglie decidono quali prodotti entrano nei rincari e la loro gravità; i mesi del Confronto tra prodotti dicono quando un prezzo è troppo vecchio per la differenza di costo annua. Sono gli stessi valori della pagina «Parametri»: cambiarli qui li cambia anche lì.</p>
+        {puo !== undefined && !puo && <div style={{ background: "#FFF4E0", border: "1px solid #E0B050", borderRadius: 8, padding: "8px 10px", marginBottom: 8, fontSize: 13, fontWeight: 600 }}>🔒 {AVVISO_SENZA_AUTORIZZAZIONE}{puo === null ? " (Il controllo dell'autorizzazione non risponde: manca la rete, oppure non è stato lanciato il file 1_contabilita_strutture_v426_puo_cambiare_parametri.sql. Ricarichi la pagina.)" : ""}</div>}
         {righe === null ? <div style={{ fontSize: 13, color: S.grigio }}>Lettura in corso…</div> : righe.map(p => {
           const testo = p.chiave === "ricerca_zona_consegna";
-          const val = modifiche[p.chiave] !== undefined ? modifiche[p.chiave] : p.valore;
+          const val = modifiche[p.chiave] !== undefined ? modifiche[p.chiave] : (testo ? p.valore : String(p.valore ?? "").replace(".", ","));
           return (
             <label key={p.chiave} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "8px 0", borderTop: `1px solid ${S.bordo}`, fontSize: 13 }}>
               <span style={{ flex: 1, fontWeight: 600 }}>{p.descrizione}</span>
-              <input aria-label={p.descrizione} type={testo ? "text" : "number"} min={testo ? undefined : 0} value={val ?? ""} onChange={e => { setMessaggio(null); setModifiche(m => ({ ...m, [p.chiave]: e.target.value })); }}
-                style={{ width: testo ? 280 : 100, padding: "6px 10px", borderRadius: 7, border: `1.5px solid ${modifiche[p.chiave] !== undefined ? S.azione : S.bordo}`, fontSize: 14, textAlign: testo ? "left" : "right", boxSizing: "border-box" }} />
+              <input aria-label={p.descrizione} type="text" inputMode={testo ? "text" : "decimal"} value={val ?? ""} onChange={e => { setMessaggio(null); setModifiche(m => ({ ...m, [p.chiave]: e.target.value })); }}
+                readOnly={!puo} disabled={!puo} title={puo ? "" : AVVISO_SENZA_AUTORIZZAZIONE}
+                style={{ background: puo ? "#fff" : "#EEE", width: testo ? 280 : 100, padding: "6px 10px", borderRadius: 7, border: `1.5px solid ${modifiche[p.chiave] !== undefined ? S.azione : S.bordo}`, fontSize: 14, textAlign: testo ? "left" : "right", boxSizing: "border-box" }} />
             </label>
           );
         })}
         {messaggio && <div role={messaggio.errore ? "alert" : "status"} style={{ marginTop: 8, borderRadius: 8, padding: "8px 10px", fontSize: 13, background: messaggio.errore ? "#FCEBEA" : "#E8F5E9", color: messaggio.errore ? "#B3261E" : "#1B5E20", border: `1px solid ${messaggio.errore ? "#B3261E" : "#2E7D32"}` }}>{messaggio.testo}</div>}
-        {Object.keys(modifiche).length > 0 && (
+        {puo && Object.keys(modifiche).length > 0 && (
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
             <button disabled={salvando} onClick={() => { setModifiche({}); setMessaggio(null); }} style={{ background: "#fff", color: S.azione, border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "7px 14px", fontWeight: 700, cursor: "pointer" }}>Annulla</button>
             <button disabled={salvando} onClick={salva} style={{ background: S.azione, color: "#fff", border: `1.5px solid ${S.azione}`, borderRadius: 8, padding: "7px 14px", fontWeight: 700, cursor: "pointer" }}>{salvando ? "Salvataggio…" : `Salva ${Object.keys(modifiche).length === 1 ? "1 modifica" : `${Object.keys(modifiche).length} modifiche`}`}</button>

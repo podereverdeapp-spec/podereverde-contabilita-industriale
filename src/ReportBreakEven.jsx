@@ -6,7 +6,8 @@
 // (prima il calcolo restava quello della prima apertura della sessione, anche se il sottotitolo diceva il contrario);
 // «nel 2025» al posto di «nell'2025» nella parte 7; tolta la riga fissa del 27/10 sulla vita economica dei cespiti.
 // Parte 6: «Il piano si rifà da solo quando cambiano i dati» → si rifà con il pulsante (ricontrollo indipendente del 24/11).
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { caricaValoriReport, VALORI_REPORT } from "./valoriReport";
 import { C } from "./style";
 import { useStatoBreakEven, caricaSeServe } from "./statoBreakEven";
 import { analisiReport } from "./calcoloReportBreakEven";
@@ -28,8 +29,9 @@ function anniDeiPeriodi() {
 
 export default function ReportBreakEven({ onNavigate, costi }) {
   const s = useStatoBreakEven();
-  useEffect(() => { caricaSeServe(); }, []);
-  const r = useMemo(() => (s.A ? analisiReport(s.A) : null), [s.A]);
+  const [lettura, setLettura] = useState(VALORI_REPORT.lettura); // versione 426: peso allo svezzamento dalla pagina «Parametri»; si ricalcola a ogni lettura
+  useEffect(() => { caricaSeServe(); caricaValoriReport().finally(() => setLettura(VALORI_REPORT.lettura)); }, []);
+  const r = useMemo(() => (s.A ? analisiReport(s.A) : null), [s.A, lettura]);
   const vai = id => onNavigate && onNavigate(id);
   return (
     <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }}>
