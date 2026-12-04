@@ -496,7 +496,8 @@ export default function QuandoMacellare() {
         <div style={{ ...scheda, background: "#FDECEC", borderColor: "#C62828", fontSize: 13.5, lineHeight: 1.55 }}>
           <b style={{ color: "#C62828" }}>⛔ Prima aggiorna i costi dei riproduttori.</b> Il costo di nascita dei nati viene dal Report Riproduttori, che non è aggiornato
           {riproduttoriVecchi.length ? ` (${riproduttoriVecchi.join("; ")})` : ""}. Finché non si rifà, semaforo, fascia migliore e confronto tra nati in azienda e comprati
-          non si mostrano: sarebbero calcolati su costi vecchi. Vada in «Report Riproduttori» e prema «Calcola e scarica sui figli»; prima, se la pagina lo chiede, ricalcoli e salvi gli anni nel Report Costi.
+          non si mostrano: sarebbero calcolati su costi vecchi. Vada in «Aggiornamento dei costi», la prima voce di «Analisi dei costi e dei ricavi», e prema «Ricalcola e registra tutti gli anni»: ricalcola gli anni e poi rifà i Riproduttori. {/* versione 432: nel Report Costi non c'è più «Salva» (427) */}
+          Se lì è scritto che i Riproduttori spettano a chi ha la pagina «Riproduttori», li faccia rifare a quella persona.
         </div>
       )}
       {base && !riproduttoriVecchi && usciti.length > 0 && vista === "tutti" && (

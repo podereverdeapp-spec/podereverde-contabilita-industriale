@@ -173,8 +173,6 @@ import ReportAcquistoAnimali from "./ReportAcquistoAnimali";
 import RegistroControlli from "./RegistroControlli";
 import AbbinamentiFatture from "./AbbinamentiFatture";
 import RegistroModifiche from "./RegistroModifiche";
-import AccessiRegistroSezione, { PAGINE_SEZIONE_ACCESSI, ID_SEZIONE_ACCESSI, TITOLO_SEZIONE_ACCESSI } from "./AccessiRegistroSezione"; // versione 431: cornice della sezione «Accessi e registro modifiche» (ordine del 04/12/2026 ore 14:10; giro approvato alle 14:17)
-import IstruzioniAccessiRegistro from "./IstruzioniAccessiRegistro"; // versione 431: istruzioni con le fotografie (testo approvato il 04/12/2026 ore 14:47)
 // Versione 295: le Istruzioni dei Controlli vengono dal Word «Istruzioni_Controllo_finale_v295» (IstruzioniControlli.jsx non è più usata)
 import AccessoProgramma, { useSessione, esci, useAccesso, SchermataAttesa } from "./AccessoProgramma";
 import { eseguiControlli, contaAnomalieAperte } from "./controlliRegistri";
@@ -477,7 +475,6 @@ const MENU = [
   // Versione 338 (ordine del Dott. Bizzarri del 31/10/2026 ore 14:40): «Accessi» (versione 337) e «Registro delle modifiche»
   // (versione 294) riuniti in una cartella con due sottocartelle. «Accessi» la vedono solo il Dott. Bizzarri e i gestori degli accessi.
   { tipo: "cartella", id: "cart-accessi-registro", label: "Accessi e Registro Modifiche", icon: "🔐", contenuto: [
-    { tipo: "voce", id: "accessi-registro", label: "Apri la sezione", icon: "🛡️" }, // versione 431: pagina a pulsanti della sezione (si vede se si vede almeno una delle due sottocartelle)
     { tipo: "sottocartella", id: "sub-accessi", label: "Accessi", icon: "🔐", voci: [
       { id: "istr-accessi", label: "Istruzioni", icon: "📖" },
       { id: "accessi", label: "Chi entra nel programma", icon: "🔐" },
@@ -495,24 +492,6 @@ const MENU = [
 // Cerca ricorsivamente (cartella → sottocartella → voce) in quale cartella di primo
 // livello si trova un dato id di pagina, per aprirla automaticamente quando si naviga
 // lì da una scorciatoia esterna (es. dalla Dashboard)
-// versione 431: nome della pagina per il tasto «← Indietro» (le voci generiche prendono il nome della loro cartella)
-const NOMI_SEZIONI = { home: "Home", "analisi-costi-ricavi": "Analisi dei costi e dei ricavi", "report-analisi": "Report di analisi", "accessi-registro": "Accessi e registro modifiche", "controllo-prezzi": "Controllo prezzi", "archivio-documenti": "Archivio documenti e consultazione", posta: "Posta" };
-function nomePagina(id) {
-  if (NOMI_SEZIONI[id]) return NOMI_SEZIONI[id];
-  let trovato = null;
-  const generico = l => /^(Istruzioni|Apri la sezione)$/i.test(l);
-  const visita = (lista, padre) => {
-    for (const x of lista) {
-      if (trovato) return;
-      if (x.tipo === "cartella") visita(x.contenuto, x.label);
-      else if (x.tipo === "sottocartella") visita(x.voci, x.label);
-      else if (x.id === id) trovato = generico(x.label) && padre ? `${x.label} – ${padre}` : x.label;
-    }
-  };
-  visita(MENU, null);
-  return trovato || id;
-}
-
 function cartellaDiPagina(pageId) {
   for (const m of MENU) {
     if (m.tipo !== "cartella") continue;
@@ -708,28 +687,18 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
   // Versione 424: quante cose sono da aggiornare nei costi (anni da ricalcolare + Riproduttori); la voce diventa rossa
   const daAggiornareCosti = puo("aggiornamento-costi") ? contaDaAggiornare(statoDeiCalcoli) : 0;
   const ROSSE = new Set(daAggiornareCosti ? ["sub-costi-aggiornamento", "aggiornamento-costi"] : []);
-  const AVVISI = { "cart-costi": daAggiornareCosti, "sub-costi-aggiornamento": daAggiornareCosti, "aggiornamento-costi": daAggiornareCosti, "cart-archivio-documenti": avvisiBilanci.length, "archivio-documenti": avvisiBilanci.length, "cart-banche": speseDaControllare, "spese-controllo": speseDaControllare, "cart-prezzi-acquisto": descrizioniDaAssegnare, "da-sistemare-prezzi": descrizioniDaAssegnare, "cart-incassi-pagamenti": anticipiDaGuardare + ritenuteDaVersare.length + avvisiSoci, "rapporti-soci": avvisiSoci, "ritenute-acconto": ritenuteDaVersare.length, "anticipi-fornitori": anticipiDaGuardare, "cart-posta": postaDaAprire, "posta": postaDaAprire, "sub-dati-f24": numeroF24, "consulta-f24": numeroF24, "cart-modelli4": modelli4Aperti.totale, "modelli4-chiusure": modelli4Aperti.totale, "cart-animali": verificheAnimali, "verifiche-ovini": verificheAnimali, "cart-alimentaria": senzaComposizione, "alimenti-senza-composizione": senzaComposizione, "cart-fatture": (anomalieAperte || 0) + numeroF24, "sub-dati-controllo": anomalieAperte || 0, "registro-controlli": anomalieAperte || 0, "cart-emissione-fatture": daFatturare + allarmiAttiva, "sub-fatturazione-animali": daFatturare, "fatt-animali-da-fatturare": daFatturare, "fatt-animali-prepara": daFatturare, "sub-controllo-attiva": allarmiAttiva, "controllo-attiva": allarmiAttiva, "cart-accessi-registro": richiesteAccesso, "accessi-registro": richiesteAccesso, "sub-accessi": richiesteAccesso, "accessi": richiesteAccesso };
+  const AVVISI = { "cart-costi": daAggiornareCosti, "sub-costi-aggiornamento": daAggiornareCosti, "aggiornamento-costi": daAggiornareCosti, "cart-archivio-documenti": avvisiBilanci.length, "archivio-documenti": avvisiBilanci.length, "cart-banche": speseDaControllare, "spese-controllo": speseDaControllare, "cart-prezzi-acquisto": descrizioniDaAssegnare, "da-sistemare-prezzi": descrizioniDaAssegnare, "cart-incassi-pagamenti": anticipiDaGuardare + ritenuteDaVersare.length + avvisiSoci, "rapporti-soci": avvisiSoci, "ritenute-acconto": ritenuteDaVersare.length, "anticipi-fornitori": anticipiDaGuardare, "cart-posta": postaDaAprire, "posta": postaDaAprire, "sub-dati-f24": numeroF24, "consulta-f24": numeroF24, "cart-modelli4": modelli4Aperti.totale, "modelli4-chiusure": modelli4Aperti.totale, "cart-animali": verificheAnimali, "verifiche-ovini": verificheAnimali, "cart-alimentaria": senzaComposizione, "alimenti-senza-composizione": senzaComposizione, "cart-fatture": (anomalieAperte || 0) + numeroF24, "sub-dati-controllo": anomalieAperte || 0, "registro-controlli": anomalieAperte || 0, "cart-emissione-fatture": daFatturare + allarmiAttiva, "sub-fatturazione-animali": daFatturare, "fatt-animali-da-fatturare": daFatturare, "fatt-animali-prepara": daFatturare, "sub-controllo-attiva": allarmiAttiva, "controllo-attiva": allarmiAttiva, "cart-accessi-registro": richiesteAccesso, "sub-accessi": richiesteAccesso, "accessi": richiesteAccesso };
 
   // Versione 373: chi esce dalla pagina «Accessi» con schede non salvate viene avvisato prima (ordine del Dott. Bizzarri delle 21:28)
   const [accessiInSospeso, setAccessiInSospeso] = useState([]);
   const [uscitaDaAccessi, setUscitaDaAccessi] = useState(null);
-  // Versione 429 (decisione del Dott. Bizzarri del 04/12/2026 ore 14:16, alternativa 1): il programma ricorda da quale pagina
-  // si è entrati in Posta, per il tasto «← Indietro» della Posta. Il ricordo sta qui, così potrà servire in seguito a tutto il programma.
-  const [provenienzaPosta, setProvenienzaPosta] = useState(null);
   // Versione 427 (Dott. Bizzarri 04/12/2026 ore 13:21, scelta «A»): chiedere di nuovo la pagina già aperta
   // (es. «Apri la sezione» nel menu mentre si è sui pulsanti del Break Even) la fa ripartire dal suo inizio.
   const [riaperture, setRiaperture] = useState(0);
-  // versione 431: memoria delle pagine consultate, per «← Indietro» (decisione del Dott. Bizzarri del 04/12/2026 ore 14:16, punto C;
-  // la usa per prima la sezione «Accessi e registro modifiche», le altre sezioni la prenderanno con la 429 della PEC).
-  // Si ricordano solo le pagine aperte da questo programma: con la pagina ricaricata la memoria è vuota e «← Indietro» porta alla Home.
-  const [storiaPagine, setStoriaPagine] = useState([]);
-  function vaiA(pageId, forza = false, daIndietro = false) {
+  function vaiA(pageId, forza = false) {
     if (!puo(pageId)) return; // versione 337: pagina non data a questa persona
-    if (!forza && tab === "accessi" && pageId !== "accessi" && accessiInSospeso.length) { setUscitaDaAccessi(daIndietro ? "__indietro__" : pageId); return; }
-    if (daIndietro) setStoriaPagine(st => st.slice(0, -1));
-    else if (tab && pageId !== tab) setStoriaPagine(st => (st[st.length - 1] === tab ? st : [...st, tab]).slice(-50));
+    if (!forza && tab === "accessi" && pageId !== "accessi" && accessiInSospeso.length) { setUscitaDaAccessi(pageId); return; }
     if (pageId === tab) setRiaperture(n => n + 1);
-    if (pageId === "posta" && tab !== "posta" && !daIndietro) setProvenienzaPosta(tab); // versione 429; versione 431: arrivando in Posta con «← Indietro» la provenienza resta quella di prima (ricontrollo, difetto 1)
     setTab(pageId);
     const posizione = cartellaDiPagina(pageId);
     if (posizione) {
@@ -741,17 +710,6 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       });
     }
     if (pageId === "attive") setVistaAttive("elenco");
-  }
-
-  // versione 431: la pagina prima di questa, saltando quelle che la persona non può più vedere
-  const paginaPrima = (() => { for (let i = storiaPagine.length - 1; i >= 0; i--) if (storiaPagine[i] !== tab && puo(storiaPagine[i])) return storiaPagine[i]; return null; })();
-  function vaiIndietro(forza = false) {
-    if (!paginaPrima) { vaiA("home", forza); return; }
-    // toglie dalla memoria anche le pagine saltate (non più visibili o uguali a quella aperta)
-    const i = storiaPagine.lastIndexOf(paginaPrima);
-    if (!forza && tab === "accessi" && paginaPrima !== "accessi" && accessiInSospeso.length) { setUscitaDaAccessi("__indietro__"); return; }
-    setStoriaPagine(st => st.slice(0, i + 1));
-    vaiA(paginaPrima, true, true);
   }
 
   function toggleCartella(cartellaId) {
@@ -781,17 +739,6 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       default: return null;
     }
   }
-  // versione 431: ogni pagina della sezione «Accessi e registro modifiche» si apre dentro la sua cornice, anche dal menu a tendina e dagli avvisi della Home
-  const inSezioneAccessi = tab === ID_SEZIONE_ACCESSI || (PAGINE_SEZIONE_ACCESSI.has(tab) && puo(ID_SEZIONE_ACCESSI));
-  function paginaSezioneAccessi(id) {
-    switch (id) {
-      case "istr-accessi": case "istr-registro-modifiche": return <IstruzioniAccessiRegistro key={id} puo={puo} iniziale={id} />;
-      case "accessi": return <PaginaAccessi accesso={accesso} utente={utente} onCambiato={() => { ricaricaAccesso(); setTab("accessi"); }} onInSospeso={setAccessiInSospeso} />;
-      case "registro-modifiche": return <RegistroModifiche />;
-      default: return null;
-    }
-  }
-
   // versione 424: le pagine di oggi aperte dentro la cornice «Analisi dei costi e dei ricavi» (stesse pagine e stessi parametri delle voci del menu)
   function paginaSezioneCosti(id, naviga) {
     switch (id) {
@@ -829,7 +776,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
       <aside style={{ background: C.primary, width: 240, minWidth: 240, minHeight: "100vh", padding: "20px 12px", color: "#fff", position: "sticky", top: 0, alignSelf: "flex-start" }}>
         <div style={{ marginBottom: 20, padding: "0 8px" }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Contabilità Industriale</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 431</div>
+          <div style={{ fontSize: 12, opacity: 0.8 }}>Podere Verde · versione 432</div>
           <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
             <span title={utente?.email}>👤 {utente?.email}</span>
             <button onClick={() => (tab === "accessi" && accessiInSospeso.length) ? setUscitaDaAccessi("__esci__") : esci()} style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", borderRadius: 6, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}>Esci</button>
@@ -925,8 +872,7 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {/* versione 420: niente strisce anche nel Controllo prezzi (giro approvato il 03/12 alle 12:31) */}
         {/* versione 424: niente strisce anche nella sezione «Analisi dei costi e dei ricavi» (decisione del 02/12 ore 16:38, «A») */}
         {/* versione 425: niente strisce anche nella sezione «Report di analisi» (decisione del Dott. Bizzarri del 04/12/2026 ore 11:37, «a») */}
-        {/* versione 431: niente strisce anche nella sezione «Accessi e registro modifiche» (giro approvato il 04/12/2026 ore 14:17, caso brutto 7) */}
-        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && !inSezioneCosti && !inSezioneReport && !inSezioneAccessi && <>
+        {!["home", "archivio-documenti", "posta", "controllo-prezzi"].includes(tab) && !inSezioneCosti && !inSezioneReport && <>
         {vedeF24 && <StrisciaAvvisiF24 avvisi={avvisiF24} vaiA={vaiA} utente={utente} puoCaricare={puo("f24-arrivati")} puoConsultare={puo("consulta-f24")} />}
         {ritenuteDaVersare.length > 0 && tab !== "ritenute-acconto" && puo("ritenute-acconto") && (
           <div onClick={() => vaiA("ritenute-acconto")}
@@ -1039,13 +985,10 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
           </div>
         )}
         {tab && puo(tab) && <>
-        {tab === "home" && <Home versione="431" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
+        {tab === "home" && <Home versione="427" vaiA={vaiA} dati={{ puo, avvisiBilanci, statoPec: statoDellaPec, avvisoCalcoli, statoCalcoli: statoDeiCalcoli, erroreStatoCalcoli, vedeF24, avvisiF24, ritenuteDaVersare, richiesteAccesso, anomalieAperte, controlliNonDisponibili: anomalieAperte === null && !controlloInCorso, modelli4Aperti, statoPostino, daFatturare, allarmiAttiva, anticipiDaGuardare, speseDaControllare, avvisiSoci, gestoreConti, postaDaAprire, descrizioniDaAssegnare, senzaComposizione, verificheAnimali, caricamento: controlloInCorso || (vedeF24 && !avvisiF24) }} />}
         {tab === "dashboard" && <Dashboard onNavigate={vaiA} />}
         {tab === "controllo-prezzi" && <ControlloPrezzi onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} numeroDaSistemare={descrizioniDaAssegnare} onCambiaVoce={setVocePrezzi} sezioni={menuVisibile.filter(m => m.id !== "cart-prezzi-acquisto").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {inSezioneCosti && <AnalisiCostiRicavi paginaAperta={tab} riaperture={riaperture} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} daAggiornare={daAggiornareCosti} pagina={paginaSezioneCosti} sezioni={menuVisibile.filter(m => m.id !== "cart-costi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
-        {inSezioneAccessi && <AccessiRegistroSezione paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} richieste={richiesteAccesso} pagina={paginaSezioneAccessi}
-          onIndietro={paginaPrima ? () => vaiIndietro() : null} nomeIndietro={paginaPrima ? nomePagina(paginaPrima) : ""}
-          sezioni={menuVisibile.filter(m => m.id !== "cart-accessi-registro").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {inSezioneReport && <ReportAnalisiSezione paginaAperta={tab} onHome={() => vaiA("home")} vaiA={vaiA} puo={puo} pagina={paginaSezioneReport} sezioni={menuVisibile.filter(m => m.id !== "cart-report-analisi").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "archivio-documenti" && <ArchivioDocumenti onHome={() => vaiA("home")} vaiA={vaiA} gestore={gestoreConti} puoSoci={gestoreConti && puo("rapporti-soci")} avvisi={avvisiBilanci} onCambiato={aggiornaAvvisiBilanci} sezioni={menuVisibile.filter(m => m.id !== "cart-archivio-documenti").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
         {tab === "carica" && <CaricaFatture />}
@@ -1208,21 +1151,16 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
         {tab === "istr-incassi-pagamenti" && <DocumentoIstruzioni doc={ISTRUZIONI_INCASSI_PAGAMENTI} />}
         {tab === "istr-prima-nota" && <DocumentoIstruzioni doc={ISTRUZIONI_PRIMA_NOTA} />}
         {tab === "registro-comunicazioni" && <RegistroComunicazioni />}
-        {/* versione 429: «← Home», «← Indietro», percorso e «Vai a un'altra sezione» (ordine del 04/12/2026 ore 14:06, giro approvato alle 14:37); scritta = ultima versione */}
-        {tab === "posta" && <PostaDueSchede versione="431" onHome={() => vaiA("home")}
-          haProvenienza={!!provenienzaPosta && provenienzaPosta !== "posta" && puo(provenienzaPosta)}
-          onIndietro={() => { const da = provenienzaPosta; if (da && da !== "posta" && puo(da)) vaiIndietro(); else vaiA("home"); }} /* versione 431: l'Indietro della Posta usa la memoria delle pagine, così non rimbalza con l'Indietro della sezione (ricontrollo, difetto 1) */
-          vaiA={vaiA} sezioni={menuVisibile.filter(m => m.id !== "cart-posta").map(m => ({ id: m.tipo === "voce" ? m.id : [...pagineDelMenu([m])][0], label: m.label })).filter(x => x.id)} />}
+        {tab === "posta" && <PostaDueSchede versione="415" />}
         {tab === "completa-anagrafiche" && <CompletaAnagraficheAruba />}
         {tab === "glossario" && <Glossario />}
         {tab === "parametri" && <Parametri />}
         {tab === "istr-controlli" && <DocumentoIstruzioni doc={ISTRUZIONI_CONTROLLI} />}
         {tab === "registro-controlli" && <RegistroControlli onCambiaAperte={setAnomalieAperte} />}
         {tab === "abbinamenti-fatture" && <AbbinamentiFatture />}
-        {/* versione 431: fuori dalla cornice solo se la sezione non si vede (non succede con le parti di oggi: resta come rete di sicurezza) */}
-        {tab === "istr-registro-modifiche" && !inSezioneAccessi && <DocumentoIstruzioni doc={ISTRUZIONI_REGISTRO_MODIFICHE} />}
-        {tab === "registro-modifiche" && !inSezioneAccessi && <RegistroModifiche />}
-        {tab === "istr-accessi" && !inSezioneAccessi && <IstruzioniAccessi />}
+        {tab === "istr-registro-modifiche" && <DocumentoIstruzioni doc={ISTRUZIONI_REGISTRO_MODIFICHE} />}
+        {tab === "registro-modifiche" && <RegistroModifiche />}
+        {tab === "istr-accessi" && <IstruzioniAccessi />}
         {tab === "accessi" && uscitaDaAccessi && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
             <div data-uscita-accessi="1" style={{ background: "#fff", borderRadius: 14, padding: 22, maxWidth: 520, fontFamily: FONT, border: "3px solid #D4880F" }}>
@@ -1230,12 +1168,12 @@ function Programma({ utente, accesso, ricaricaAccesso }) {
               <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 14 }}>Nella pagina «Accessi» {accessiInSospeso.length === 1 ? "la scheda" : "le schede"} di <b>{accessiInSospeso.join(", ")}</b> {accessiInSospeso.length === 1 ? "ha" : "hanno"} modifiche non salvate. Se esce adesso, <b>si perdono</b>.</div>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button onClick={() => setUscitaDaAccessi(null)} style={{ background: C.primary, color: "#fff", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, cursor: "pointer", fontFamily: FONT }}>Resto e salvo</button>
-                <button onClick={() => { const p = uscitaDaAccessi; setUscitaDaAccessi(null); setAccessiInSospeso([]); if (p === "__esci__") esci(); else if (p === "__indietro__") vaiIndietro(true); else vaiA(p, true); }} style={{ background: "transparent", color: "#C0392B", border: "1.5px solid #C0392B", borderRadius: 8, padding: "9px 14px", fontWeight: 800, cursor: "pointer", fontFamily: FONT }}>Esco senza salvare</button>
+                <button onClick={() => { const p = uscitaDaAccessi; setUscitaDaAccessi(null); setAccessiInSospeso([]); if (p === "__esci__") esci(); else vaiA(p, true); }} style={{ background: "transparent", color: "#C0392B", border: "1.5px solid #C0392B", borderRadius: 8, padding: "9px 14px", fontWeight: 800, cursor: "pointer", fontFamily: FONT }}>Esco senza salvare</button>
               </div>
             </div>
           </div>
         )}
-        {tab === "accessi" && !inSezioneAccessi && <PaginaAccessi accesso={accesso} utente={utente} onCambiato={() => { ricaricaAccesso(); setTab("accessi"); }} onInSospeso={setAccessiInSospeso} />}
+        {tab === "accessi" && <PaginaAccessi accesso={accesso} utente={utente} onCambiato={() => { ricaricaAccesso(); setTab("accessi"); }} onInSospeso={setAccessiInSospeso} />}
         </>}
       </main>
     </div>
