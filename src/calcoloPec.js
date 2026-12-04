@@ -156,9 +156,42 @@ export function malfunzionamenti(s) {
   if (!s) return [];
   const m = [];
   if (s.pec_guasta) m.push(`La lettura della casella PEC non riesce da ${s.ritiri_falliti_di_fila} ritiri di fila${s.ultimo_ritiro_riuscito ? ` (l'ultimo riuscito: ${quandoIt(s.ultimo_ritiro_riuscito)})` : ""}. Le PEC nuove non entrano nel programma: guardare la casella PEC.`);
-  if (s.mail_ferma) m.push(`La posta normale (podereverdeapp) non arriva nel programma da più di un giorno${s.ultima_mail_ricevuta ? ` (ultima mail: ${quandoIt(s.ultima_mail_ricevuta)})` : ""}.`);
+  // versione 429: la posta normale (podereverdeapp) ha un suo riquadro, con «Controlla» (statoPostaNormale qui sotto)
   if (Number(s.avvisi_non_spediti) > 0) m.push(`${s.avvisi_non_spediti === 1 ? "1 mail di avviso di una PEC non è partita" : `${s.avvisi_non_spediti} mail di avviso di PEC non sono partite`}: il programma riprova.`);
   return m;
+}
+
+// Versione 429 (decisioni del Dott. Bizzarri del 04/12/2026, 12:48 «C» e 12:52): stato della posta normale dal
+// «segno del giro» del postino. Rosso: nessun segno da più di 1 ora. Arancione: il postino passa ma mail rifiutate
+// o giro pieno. Grigio: il postino non ha ancora lasciato il primo segno. Niente: tutto a posto.
+// Il testo per chi non può controllare dice a chi rivolgersi (decisione «B» delle 12:31; nomi approvati alle 12:52).
+export const A_CHI_RIVOLGERSI = "Avvisa Teresa Demaria o il Dott. Bizzarri: possono controllare loro.";
+export function statoPostaNormale(s) {
+  if (!s) return null;
+  if (s.mail_ferma && s.postino_mai_arrivato) return { livello: "rosso", titolo: "Il postino della posta non ha mai lasciato il segno",
+    testo: "È passata più di un'ora dall'installazione e il postino della casella podereverdeapp non ha lasciato nessun segno del giro: le mail nuove potrebbero non entrare nel programma." };
+  if (s.mail_ferma) return { livello: "rosso", titolo: "Il postino della posta non passa",
+    testo: `Il postino della casella podereverdeapp non passa dalle ore ${quandoIt(s.ultimo_giro_postino)}: le mail nuove non entrano nel programma.` };
+  if (Number(s.mail_rifiutate) > 0) return { livello: "arancio", titolo: "Mail non entrate nel programma",
+    testo: `Il postino passa, ma ${Number(s.mail_rifiutate) === 1 ? "1 mail non è entrata" : `${s.mail_rifiutate} mail non sono entrate`} nel programma (ultimo giro: ${quandoIt(s.ultimo_giro_postino)}).` };
+  if (s.giro_pieno) return { livello: "arancio", titolo: "Troppe mail in un giro",
+    testo: `Il postino ha trovato più di 100 conversazioni in un giro (ultimo giro: ${quandoIt(s.ultimo_giro_postino)}): le porta un po' alla volta, cominciando dalle più vecchie.` };
+  if (s.postino_mai_arrivato) return { livello: "grigio", titolo: "Postino della posta in attesa del primo segno",
+    testo: "Il postino della casella podereverdeapp non ha ancora lasciato il segno del giro: il primo arriva entro 5 minuti dall'aggiornamento del postino." };
+  return null;
+}
+// il risultato dell'ultimo «Controlla», in parole
+export function testoControllo(c) {
+  if (!c) return "";
+  const chi = String(c.fatto_da_nome || "").trim();
+  const quando = quandoIt(c.fatto_il);
+  if (c.esito === "postino non risponde") return `Controllo delle ${quando}${chi ? ` di ${chi}` : ""}: il postino non risponde. Avvisa il Dott. Bizzarri: solo lui può riavviare il postino.`;
+  if (c.esito === "errore") return `Controllo delle ${quando}${chi ? ` di ${chi}` : ""} non riuscito${c.dettaglio ? `: ${c.dettaglio}` : ""}.`;
+  const extra = [Number(c.tenute_fuori) ? `${c.tenute_fuori} tenute fuori (spam bloccato o senza mittente)` : "",
+    Number(c.in_arrivo) ? `${c.in_arrivo} in arrivo (entrano al prossimo giro)` : ""].filter(Boolean).join(", ");
+  const base = `Controllo delle ${quando}${chi ? ` di ${chi}` : ""}: nella casella ${c.nella_casella === 1 ? "c'è 1 mail" : `ci sono ${c.nella_casella} mail`} degli ultimi ${c.giorni || 7} giorni`;
+  if (c.esito === "tutte presenti") return `${base}, tutte nel programma${extra ? ` (${extra})` : ""}.`;
+  return `${base}: ${c.mancanti === 1 ? "1 non è" : `${c.mancanti} non sono`} nel programma${extra ? ` (${extra})` : ""}.`;
 }
 
 export function quandoIt(t) {

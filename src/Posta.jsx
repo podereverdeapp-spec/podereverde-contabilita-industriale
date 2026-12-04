@@ -39,7 +39,8 @@ export async function contaPostaDaAprire() {
   return error ? 0 : Number(data) || 0;
 }
 
-export default function Posta() {
+// Versione 429 (chat PEC, 04/12/2026, giro approvato alle 14:37): «onAiuto» (da PostaPec.jsx) apre il pezzo delle istruzioni su «È spam».
+export default function Posta({ onAiuto } = {}) {
   const [puo, setPuo] = useState(null);
   const [righe, setRighe] = useState([]);
   const [anagrafiche, setAnagrafiche] = useState({ clienti: [], fornitori: [] });
@@ -159,7 +160,7 @@ export default function Posta() {
           setNotizia(""); setChiusura(false);
           const gia = bozze.find(b => b.risposta_a === aperta.id);
           setScrivi({ risposta: righe.find(x => x.id === aperta.id) || aperta, bozza: gia || null }); }}
-        onChiudi={() => setAperta(null)} onCambiato={() => { setAperta(null); carica(); }} />}
+        onChiudi={() => setAperta(null)} onCambiato={() => { setAperta(null); carica(); }} onAiuto={onAiuto} />}
       {scrivi && <Finestra onChiudi={chiudiScrivi}>
         <ScriviMail key={scrivi.bozza ? `bozza-${scrivi.bozza.id}` : scrivi.risposta ? `risposta-${scrivi.risposta.id}` : "nuova"}
           risposta={scrivi.risposta} bozza={scrivi.bozza} clienti={anagrafiche.clienti} fornitori={anagrafiche.fornitori} bloccati={bloccati} onStato={segnaStatoScrivi}
@@ -170,7 +171,7 @@ export default function Posta() {
   );
 }
 
-function Mail({ c, aperture, intest, spedita, puoRispondere, onRispondi, onChiudi, onCambiato }) {
+function Mail({ c, aperture, intest, spedita, puoRispondere, onRispondi, onChiudi, onCambiato, onAiuto }) {
   const [modo, setModo] = useState(null); // "spam" | "togli"
   const [avvisoAllegato, setAvvisoAllegato] = useState("");
   const scarica = async a => { setAvvisoAllegato(""); try { await apriAllegato(a); } catch (e) { setAvvisoAllegato(`⚠️ ${e.message}`); } }; // nella pagina, non una finestra del browser (371)
@@ -192,6 +193,7 @@ function Mail({ c, aperture, intest, spedita, puoRispondere, onRispondi, onChiud
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {c.direzione === "ricevuta" && puoRispondere && String(c.indirizzo || "").includes("@") && <button onClick={onRispondi} style={btn(true, C.green)}>↩️ Rispondi</button>}
         {c.direzione === "ricevuta" && String(c.indirizzo || "").includes("@") && <button onClick={() => setModo(modo === "spam" ? null : "spam")} style={btn(modo === "spam", C.red)}>⛔ È spam</button>}
+        {c.direzione === "ricevuta" && String(c.indirizzo || "").includes("@") && onAiuto && <button type="button" onClick={() => onAiuto("spam")} title="Come funziona «È spam»" aria-label="Come funziona «È spam»" style={{ width: 28, height: 28, borderRadius: 14, border: `1.5px solid ${C.red}`, background: "#fff", color: C.red, fontWeight: 800, cursor: "pointer", alignSelf: "center" }}>?</button>}
         <button onClick={() => setModo(modo === "togli" ? null : "togli")} style={btn(modo === "togli", C.red)}>🗑 Togli dall'elenco</button>
       </div>
       {modo === "spam" && <Spam c={c} onFatto={onCambiato} />}

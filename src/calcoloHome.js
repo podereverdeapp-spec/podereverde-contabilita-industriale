@@ -34,8 +34,11 @@ export function righeAvvisi(d) {
     if (p && p.senzaPermesso) { /* senza il permesso PEC la riga non c'è */ }
     else if (!p) aggiungi({ chiave: "pec", stato: "In arrivo", icona: "pec", titolo: "PEC urgenti", dettaglio: "stato della PEC non ancora letto", grigia: true, primo: true });
     else {
-      if (p.pec_guasta) aggiungi({ chiave: "pec-guasta", stato: "Da gestire", icona: "triangolo", titolo: "Lettura della PEC ferma", dettaglio: `non riesce da ${p.ritiri_falliti_di_fila} ritiri di fila: guardare la casella PEC`, tasto: "Posta", pagina: "posta", scheda: "pec", primo: true });
-      if (p.mail_ferma) aggiungi({ chiave: "mail-ferma", stato: "Da gestire", icona: "triangolo", titolo: "Posta normale ferma", dettaglio: "nessuna mail arrivata da più di un giorno", tasto: "Posta", pagina: "posta", primo: true });
+      // versione 429: chi ha la Posta senza la PEC («solo_posta») vede solo la riga della posta normale ferma, mai quelle della PEC
+      if (p.pec_guasta && !p.solo_posta) aggiungi({ chiave: "pec-guasta", stato: "Da gestire", icona: "triangolo", titolo: "Lettura della PEC ferma", dettaglio: `non riesce da ${p.ritiri_falliti_di_fila} ritiri di fila: guardare la casella PEC`, tasto: "Posta", pagina: "posta", scheda: "pec", primo: true });
+      // versione 429: «ferma» vuol dire che il postino non lascia il segno del giro da più di un'ora (non più «nessuna mail da un giorno»)
+      if (p.mail_ferma) aggiungi({ chiave: "mail-ferma", stato: "Da gestire", icona: "triangolo", titolo: "Posta normale ferma", dettaglio: p.postino_mai_arrivato ? "il postino della casella podereverdeapp non ha mai lasciato il segno del giro: le mail nuove potrebbero non entrare nel programma" : "il postino della casella podereverdeapp non passa da più di un'ora: le mail nuove non entrano nel programma", tasto: "Posta", pagina: "posta", primo: true });
+      if (!p.solo_posta) {
       const u = Number(p.urgenti_aperte) || 0;
       if (u > 0) aggiungi({ chiave: "pec", stato: "Da gestire", icona: "pec", titolo: piu(u, "1 PEC urgente", "N PEC urgenti"), dettaglio: [Number(p.scadute_aperte) ? `${p.scadute_aperte} scadute e non chiuse` : "", Number(p.non_lette_da_claude) ? `${p.non_lette_da_claude} non lette da Claude` : ""].filter(Boolean).join(" · ") || "urgenti o truffe sospette, non chiuse", tasto: "Vai alle PEC", pagina: "posta", scheda: "pec", primo: true });
       else {
@@ -43,6 +46,7 @@ export function righeAvvisi(d) {
         const sc = Number(p.scadute_aperte) || 0, nl = Number(p.non_lette_da_claude) || 0;
         const attiva = sc > 0 || nl > 0;
         aggiungi({ chiave: "pec", stato: sc > 0 ? "Scaduto" : attiva ? "Da gestire" : "In arrivo", icona: "pec", titolo: "PEC urgenti", dettaglio: ["nessuna urgente", sc ? `${sc} scadute e non chiuse` : "", nl ? `${nl} non lette da Claude` : ""].filter(Boolean).join(" · "), grigia: !attiva, tasto: attiva ? "Vai alle PEC" : "", pagina: attiva ? "posta" : null, scheda: "pec", primo: true });
+      }
       }
     }
   }

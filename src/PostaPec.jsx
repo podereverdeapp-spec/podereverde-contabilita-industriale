@@ -9,14 +9,20 @@
 //   «È una truffa», «Riapri» (motivo obbligatorio).
 // - Chi ha aperto la PEC e quando: funzione ci_pec_segna_aperta.
 // - Avviso di malfunzionamento in cima (funzione ci_pec_stato_servizio).
+// - Versione 429 (04/12/2026): riquadro della posta normale (podereverdeapp) con il segno del giro del postino e «Controlla».
+// - Versione 429 (04/12/2026, ordine delle 14:06, giro approvato alle 14:37): nella fascia «← Home», «← Indietro», percorso
+//   cliccabile e «Vai a un'altra sezione ▾»; tasto «📖 Istruzioni» e piccoli «?» che aprono il pezzo giusto delle istruzioni.
 // La vedono le persone con il permesso «Può spedire mail dal programma» (come la Posta).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import Posta from "./Posta";
 import { puoSpedireMail } from "./anagrafiche";
-import { S, TestataSecretary, FasciaSecretary } from "./stileSecretary";
+import { S, TestataSecretary } from "./stileSecretary";
+import DocumentoIstruzioni from "./DocumentoIstruzioni";
+import { ISTRUZIONI_POSTA, pezzoIstruzioni } from "./istruzioniPosta";
 import { LIVELLI, NON_LETTA, ARCHIVIO, WEBMAIL_PEC, oggiRoma, inRosso, motivoRosso, raggruppa, filtra, vociMenu,
-  conteggi, malfunzionamenti, quandoIt, dataBreve, giornoIt, scaduta, righeConRicevute, entiPerIndirizzo } from "./calcoloPec";
+  conteggi, malfunzionamenti, quandoIt, dataBreve, giornoIt, scaduta, righeConRicevute, entiPerIndirizzo,
+  statoPostaNormale, testoControllo, A_CHI_RIVOLGERSI } from "./calcoloPec";
 
 const COLORE_LIVELLO = { "TRUFFA SOSPETTA": "#7B1FA2", URGENTE: S.rosso, IMPORTANTE: S.arancio, "DA ARCHIVIARE": S.verde, "POCO IMPORTANTE": S.grigio };
 const PAGINA = 1000;   // il database dà al massimo 1000 righe per lettura: si legge a pagine
@@ -39,33 +45,205 @@ function EtichettaLivello({ r }) {
   return r.livello ? <Etichetta testo={r.livello} colore={COLORE_LIVELLO[r.livello] || S.grigio} /> : null;
 }
 
-// Scheda «PEC» e scheda «Mail» insieme: è la pagina «Posta in arrivo e inviata» dalla versione 414
-export default function PostaDueSchede({ versione }) {
+// Versione 429: il «?» accanto ai punti difficili apre solo il pezzo giusto delle istruzioni (scelta «1 E 2» delle 14:20)
+const AiutoContesto = createContext(null);
+export function Aiuto({ parte, titolo = "Come funziona" }) {
+  const apri = useContext(AiutoContesto);
+  if (!apri) return null;
+  return <button type="button" onClick={e => { e.stopPropagation(); apri(parte); }} title={titolo} aria-label={titolo}
+    style={{ width: 24, height: 24, borderRadius: 12, border: `1.5px solid ${S.verde}`, background: "#fff", color: S.verde, fontWeight: 800, fontSize: 13, lineHeight: "20px", padding: 0, cursor: "pointer", flex: "0 0 auto", fontFamily: S.font }}>?</button>;
+}
+function FinestraAiuto({ parte, onChiudi, onTutte }) {
+  // Esc chiude SOLO questo riquadro: lo prende per primo (fase di cattura) e non lo lascia arrivare alla mail aperta sotto
+  useEffect(() => { const k = e => { if (e.key === "Escape") { e.stopImmediatePropagation(); onChiudi(); } }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [onChiudi]);
+  const pezzo = pezzoIstruzioni(parte);
+  // sopra tutto, anche sopra la finestra di una mail aperta (che sta a 1000)
+  return <div role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget) onChiudi(); }}
+    style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+    <div style={{ background: "#fff", borderRadius: 8, padding: "6px 6px 14px", width: "min(820px, 96vw)", maxHeight: "90vh", overflow: "auto", boxShadow: "0 8px 30px rgba(0,0,0,0.3)" }}>
+      {pezzo ? <DocumentoIstruzioni doc={pezzo} incorporato /> : <div style={{ padding: 14 }}>Questa parte delle istruzioni non si trova: apri le istruzioni intere.</div>}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "0 12px" }}>
+        <button onClick={onTutte} style={pulsante(false)}>📖 Leggi tutte le istruzioni</button>
+        <button onClick={onChiudi} style={pulsante(true)}>Chiudi</button>
+      </div>
+    </div>
+  </div>;
+}
+
+// Fascia scura della Posta: come quella di Secretary, con i rinvii (modello della sezione «Analisi dei costi e dei ricavi», 424)
+const ETICHETTE = { mail: "Mail", pec: "PEC", istruzioni: "Istruzioni" };
+const tastoFascia = { background: "rgba(255,255,255,0.15)", color: "#fff", border: "1px solid rgba(255,255,255,0.45)", borderRadius: 6, padding: "7px 12px", cursor: "pointer", fontWeight: 700, fontSize: 14, fontFamily: S.font, whiteSpace: "nowrap" };
+const voceSentiero = { background: "none", border: "none", color: "#fff", padding: 0, cursor: "pointer", textDecoration: "underline", fontSize: 13, fontFamily: S.font, opacity: 0.9 };
+function FasciaPosta({ vista, onHome, onIndietro, testoIndietro, onPosta, vaiA, sezioni }) {
+  const [menu, setMenu] = useState(false);
+  const elenco = Array.isArray(sezioni) ? sezioni : [];
+  return (
+    <div style={{ background: "#0B233B url(/secretary/fascia.png) right center / auto 100% no-repeat", minHeight: 85, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 34px" }}>
+      <button onClick={onHome} style={tastoFascia}>← Home</button>
+      <button onClick={onIndietro} style={tastoFascia}>{testoIndietro}</button>
+      <div style={{ flex: "1 1 260px", minWidth: 200 }}>
+        <nav aria-label="Percorso" style={{ color: "#fff", fontSize: 13, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <button onClick={onHome} style={voceSentiero}>Home</button><span aria-hidden="true">›</span>
+          <button onClick={onPosta} style={voceSentiero}>Posta</button><span aria-hidden="true">›</span>
+          <span style={{ fontWeight: 700 }}>{ETICHETTE[vista]}</span>
+        </nav>
+        <h1 style={{ margin: "2px 0 0", color: "#fff", fontFamily: S.font, fontSize: 36, fontWeight: 700 }}>Posta</h1>
+      </div>
+      {elenco.length > 0 && vaiA && (
+        <div style={{ position: "relative" }}>
+          <button onClick={() => setMenu(v => !v)} style={{ ...tastoFascia, background: "#fff", color: S.testo, border: "none" }}>Vai a un'altra sezione ▾</button>
+          {menu && (
+            <div style={{ position: "absolute", right: 0, top: "110%", zIndex: 30, background: "#fff", border: `1px solid ${S.bordo}`, borderRadius: 8, boxShadow: "0 6px 20px rgba(0,0,0,0.15)", minWidth: 260, maxHeight: 360, overflowY: "auto" }}>
+              {elenco.map(s => (
+                <button key={s.id} onClick={() => { setMenu(false); vaiA(s.id); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 12px", background: "transparent", border: "none", borderBottom: `1px solid ${S.bordo}`, cursor: "pointer", color: S.testo, fontSize: 13.5, fontFamily: S.font }}>{s.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Scheda «PEC» e scheda «Mail» insieme: è la pagina «Posta in arrivo e inviata» dalla versione 414.
+// Versione 429: «onHome», «onIndietro» (pagina da cui si è entrati in Posta), «haProvenienza», «vaiA» e «sezioni» arrivano da App.jsx.
+export default function PostaDueSchede({ versione, onHome, onIndietro, haProvenienza = false, vaiA, sezioni }) {
   // si apre sulla «Mail», come prima; sulla «PEC» quando ci si arriva da un avviso della PEC (Home) (ricontrollo, difetto 12)
   const [scheda, setScheda] = useState(() => { try { const x = sessionStorage.getItem("posta-scheda"); sessionStorage.removeItem("posta-scheda"); return x === "pec" ? "pec" : "mail"; } catch { return "mail"; } });
+  // versione 429: le viste già viste dentro la Posta, per «← Indietro» (si azzera uscendo dalla pagina o ricaricandola)
+  const [storia, setStoria] = useState([]);
+  const [aiuto, setAiuto] = useState(null);
+  const vai = v => { if (v === scheda) return; setStoria(st => [...st, scheda]); setScheda(v); };
+  const indietro = () => {
+    if (storia.length) { const s = [...storia]; const v = s.pop(); setStoria(s); setScheda(v); return; }
+    if (onIndietro) onIndietro(); else if (onHome) onHome();
+  };
+  const testoIndietro = storia.length || haProvenienza ? "← Indietro" : "← Indietro (Home)";
   const [servizio, setServizio] = useState(null);
   const leggiServizio = useCallback(() => { supabase.rpc("ci_pec_stato_servizio").then(({ data }) => setServizio(data || null), () => {}); }, []);
   useEffect(() => { leggiServizio(); const t = setInterval(leggiServizio, 5 * 60 * 1000); return () => clearInterval(t); }, [leggiServizio]);
   const guasti = malfunzionamenti(servizio);
   return (
+    <AiutoContesto.Provider value={setAiuto}>
     <div style={{ background: S.sfondo, minHeight: "100vh", fontFamily: S.font, color: S.testo }}>
       <TestataSecretary versione={versione} />
-      <FasciaSecretary titolo="Posta" />
-      <div style={{ padding: "14px 34px 0", display: "flex", gap: 8 }}>
-        {[["mail", "✉️ Mail"], ["pec", "📨 PEC"]].map(([k, l]) => (
-          <button key={k} onClick={() => setScheda(k)} style={{ ...pulsante(scheda === k), height: 40, fontSize: 16, padding: "0 22px" }}>{l}</button>
+      <FasciaPosta vista={scheda} onHome={() => onHome && onHome()} onIndietro={indietro} testoIndietro={testoIndietro} onPosta={() => vai("mail")} vaiA={vaiA} sezioni={sezioni} />
+      <div style={{ padding: "14px 34px 0", display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {[["mail", "✉️ Mail"], ["pec", "📨 PEC"], ["istruzioni", "📖 Istruzioni"]].map(([k, l]) => (
+          <button key={k} onClick={() => vai(k)} style={{ ...pulsante(scheda === k), height: 40, fontSize: 16, padding: "0 22px" }}>{l}</button>
         ))}
       </div>
       <div style={{ padding: "12px 34px 34px" }}>
+        {scheda === "istruzioni" ? <DocumentoIstruzioni doc={ISTRUZIONI_POSTA} /> : <>
         {/* avviso di malfunzionamento sopra tutte e due le schede (ricontrollo, difetto 6) */}
+        {/* versione 429: posta normale (podereverdeapp) – segno del giro del postino e «Controlla» */}
+        <RiquadroPostaNormale servizio={servizio} onAggiorna={leggiServizio} />
         {guasti.length > 0 && (
           <div style={{ ...riquadro, borderLeft: `6px solid ${S.rosso}`, background: S.rossoChiaro }}>
             <div style={{ fontWeight: 700, color: S.rosso, fontSize: 16, marginBottom: 4 }}>⚠️ Malfunzionamento della posta</div>
             {guasti.map((g, i) => <div key={i} style={{ fontSize: 14 }}>{g}</div>)}
           </div>
         )}
-        {scheda === "mail" ? <Posta /> : <SchedaPec servizio={servizio} onAggiorna={leggiServizio} />}
+        {scheda === "mail" ? <Posta onAiuto={setAiuto} /> : <SchedaPec servizio={servizio} onAggiorna={leggiServizio} />}
+        </>}
       </div>
+      {aiuto && <FinestraAiuto parte={aiuto} onChiudi={() => setAiuto(null)} onTutte={() => { setAiuto(null); vai("istruzioni"); }} />}
+    </div>
+    </AiutoContesto.Provider>
+  );
+}
+
+// ---- Versione 429: riquadro della posta normale (decisioni del Dott. Bizzarri del 04/12/2026: 11:59, 12:06, 12:31 «B»,
+// 12:48 «C», 12:52 «OK INIZIA A COSTRUIRLA»). Il messaggio lo vedono tutti quelli che hanno la Posta; il tasto «Controlla»
+// solo chi ha «Può spedire mail» (lo controlla anche il server). «Controlla» apre Gmail della casella podereverdeapp in una
+// scheda nuova e intanto confronta le mail degli ultimi 7 giorni con il Registro delle Comunicazioni.
+export const GMAIL_PODEREVERDE = "https://mail.google.com/mail/u/?authuser=podereverdeapp@gmail.com";
+export function RiquadroPostaNormale({ servizio, onAggiorna }) {
+  const [lavoro, setLavoro] = useState(null);        // "controlla" | "porta" | null
+  const [esito, setEsito] = useState(null);          // controllo appena fatto (o errore)
+  const [gmailAperto, setGmailAperto] = useState(false);
+  if (!servizio) return null;
+  const stato = statoPostaNormale(servizio);
+  const puoControllare = servizio.puo_controllare === true;
+  const controllo = esito?.controllo || servizio.ultimo_controllo || null;
+  const mancanti = controllo?.esito === "mancanti" && Array.isArray(controllo.elenco_mancanti) ? controllo.elenco_mancanti : [];
+  // caso brutto 1: le mail ci sono tutte, ma il postino automatico è fermo
+  const tutteMaFermo = stato?.livello === "rosso" && controllo?.esito === "tutte presenti" && servizio.ultimo_giro_postino
+    && new Date(controllo.fatto_il) > new Date(servizio.ultimo_giro_postino);
+  if (!stato && !puoControllare) return null;
+
+  const chiama = async (azione, codici) => {
+    setLavoro(azione); setEsito(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("posta-controlla", { body: { azione, codici } });
+      let corpo = data;
+      if (error) { try { corpo = await error.context?.json(); } catch { corpo = null; } }
+      if (corpo?.controllo) setEsito({ controllo: corpo.controllo, portate: corpo.portate || null, errore: corpo.ok ? null : corpo.errore });
+      else setEsito({ errore: corpo?.errore || error?.message || "Controllo non riuscito" });
+    } catch (e) {
+      // computer senza rete: mai «posta ferma», solo «non riesco a controllare adesso» (caso brutto 11)
+      setEsito({ errore: "Non riesco a controllare adesso: " + String(e?.message || e) });
+    } finally {
+      setLavoro(null);
+      onAggiorna && onAggiorna();
+    }
+  };
+  const controlla = () => {
+    // la scheda di Gmail si apre subito, dentro il clic (altrimenti il browser la blocca)
+    try { window.open(GMAIL_PODEREVERDE, "_blank", "noopener"); setGmailAperto(true); } catch { setGmailAperto(false); }
+    chiama("controlla");
+  };
+  const colore = stato?.livello === "rosso" ? S.rosso : stato?.livello === "arancio" ? S.arancio : stato?.livello === "grigio" ? S.grigio : S.verde;
+  const fondo = stato?.livello === "rosso" ? S.rossoChiaro : stato?.livello === "arancio" ? S.arancioChiaro : stato?.livello === "grigio" ? S.grigioChiaro : S.carta;
+  return (
+    <div style={{ ...riquadro, borderLeft: `6px solid ${colore}`, background: fondo }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 360px" }}>
+          <div style={{ fontWeight: 700, color: colore, fontSize: 16, marginBottom: 4 }}>
+            {stato ? `⚠️ ${stato.titolo}` : "✉️ Posta normale (podereverdeapp)"}
+          </div>
+          {stato && <div style={{ fontSize: 14 }}>{stato.testo}</div>}
+          {tutteMaFermo && <div style={{ fontSize: 14, marginTop: 4, fontWeight: 700 }}>Le mail ci sono tutte, ma il postino automatico è fermo dalle ore {quandoIt(servizio.ultimo_giro_postino)}: avvisa il Dott. Bizzarri, solo lui può riavviare il postino.</div>}
+          {stato && !puoControllare && <div style={{ fontSize: 14, marginTop: 4, fontWeight: 700, display: "flex", gap: 8, alignItems: "center" }}>{A_CHI_RIVOLGERSI}<Aiuto parte="posta-normale" titolo="Che cosa vuol dire «Posta normale ferma»" /></div>}
+          {!stato && <div style={{ fontSize: 13.5, color: S.grigio }}>Il postino è passato alle ore {quandoIt(servizio.ultimo_giro_postino)}. Se hai un dubbio, controlla che ci siano tutte le mail.</div>}
+        </div>
+        {puoControllare && <Aiuto parte="controlla" titolo="Come funziona «Controlla»" />}
+        {puoControllare && (
+          <button disabled={!!lavoro} onClick={controlla} style={{ ...pulsante(true, stato ? colore : S.verde), height: 40, opacity: lavoro ? 0.6 : 1 }}
+            title="Apre la posta di Google della casella podereverdeapp in una scheda nuova e controlla che le mail degli ultimi 7 giorni siano tutte nel programma">
+            {lavoro === "controlla" ? "Controllo in corso…" : stato ? "Controlla – accedi alla mail Google da qui" : "Controlla la posta"}
+          </button>
+        )}
+      </div>
+      {puoControllare && gmailAperto && lavoro === "controlla" && (
+        <div style={{ fontSize: 13.5, marginTop: 8 }}>La posta di Google si apre in una scheda nuova (se non la vedi, il browser l'ha bloccata: permetti le finestre per questo sito): guarda in alto a destra che l'account sia <b>podereverdeapp@gmail.com</b>. Il controllo qui non dipende da chi è collegato a Gmail.</div>
+      )}
+      {puoControllare && esito?.errore && !esito.controllo && <div style={{ fontSize: 14, marginTop: 8, color: S.rosso }}>{esito.errore}</div>}
+      {controllo && (puoControllare || stato) && (
+        <div style={{ fontSize: 14, marginTop: 8 }}>{testoControllo(controllo)}</div>
+      )}
+      {puoControllare && esito?.portate && (
+        <div style={{ fontSize: 13.5, marginTop: 4 }}>
+          {esito.portate.ok ? `Il postino ha portato ${esito.portate.portate} mail: ${esito.portate.registrate} entrate nel programma, ${esito.portate.gia_presenti} già presenti, ${esito.portate.bloccate} tenute fuori come spam.` : `Il postino non è riuscito a portare le mail: ${esito.portate.errore || "errore sconosciuto"}.`}
+        </div>
+      )}
+      {puoControllare && mancanti.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Mail nella casella ma non nel programma:</div>
+          <table style={{ borderCollapse: "collapse", fontSize: 13.5, width: "100%", background: "#fff" }}>
+            <thead><tr>{["Ricevuta", "Mittente", "Oggetto"].map(t => <th key={t} style={{ textAlign: "left", borderBottom: `1.5px solid ${S.bordo}`, padding: "4px 8px" }}>{t}</th>)}</tr></thead>
+            <tbody>{mancanti.map(m => (
+              <tr key={m.codice}><td style={{ padding: "4px 8px", whiteSpace: "nowrap" }}>{quandoIt(m.data)}</td><td style={{ padding: "4px 8px" }}>{m.da}</td><td style={{ padding: "4px 8px" }}>{m.oggetto}</td></tr>
+            ))}</tbody>
+          </table>
+          <div style={{ fontSize: 13.5, marginTop: 6 }}>Che cosa fare: premi «Fai entrare adesso le mail mancanti». Se non entrano, avvisa il Dott. Bizzarri: solo lui può riavviare il postino. Intanto le mail le trovi nella posta di Google.</div>
+<div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+          <button disabled={!!lavoro} onClick={() => chiama("porta", mancanti.slice(0, 20).map(m => m.codice))} style={{ ...pulsante(true, S.verde), opacity: lavoro ? 0.6 : 1 }}>
+            {lavoro === "porta" ? "Le sto facendo entrare…" : mancanti.length > 20 ? "Fai entrare adesso le prime 20 mail mancanti" : "Fai entrare adesso le mail mancanti"}
+          </button>
+          <Aiuto parte="fai-entrare" titolo="Come funziona «Fai entrare adesso le mail mancanti»" /></div>
+        </div>
+      )}
     </div>
   );
 }
@@ -172,6 +350,7 @@ export function SchedaPec({ servizio, onAggiorna }) {
           <option value="">Livello: tutti</option>{LIVELLI.map(l => <option key={l} value={l}>{l}</option>)}
           <option value="URGENTI E TRUFFE">Urgenti e truffe</option><option value="NON LETTA">NON LETTA DA CLAUDE</option><option value="ARCHIVIO">Archivio – non letta da Claude</option>
         </select>
+        <Aiuto parte="livelli" titolo="Che cosa vogliono dire urgente, importante, truffa sospetta…" />
         <select value={f.ente} onChange={e => cambia("ente", e.target.value)} style={{ ...campo, maxWidth: 260 }}>
           <option value="">Ente: tutti</option>{voci.enti.map(x => <option key={x} value={x}>{x}</option>)}
         </select>
